@@ -260,6 +260,28 @@ export function findDuplicates(
   return { groups: out.sort((a, b) => b.leftoverSize - a.leftoverSize || a.title.localeCompare(b.title, "es")), orphans };
 }
 
+/**
+ * Versión corta de un nombre de indexador o de un dominio de tracker para enseñarlo en columna:
+ * «TorrentLeech (API)» → «TorrentLeech», «tracker.example.org» → «example».
+ */
+export function shortTracker(name: string | undefined): string | undefined {
+  const s = name?.trim();
+  if (!s) return undefined;
+  if (!/\s/.test(s) && s.includes(".")) {
+    const labels = s.toLowerCase().split(".").filter(Boolean);
+    labels.pop(); // TLD
+    // Dominios de dos niveles tipo «example.co.uk» o «example.com.br».
+    if (labels.length > 1 && /^(co|com|net|org|ac|gov)$/.test(labels[labels.length - 1])) labels.pop();
+    return labels.pop() || s;
+  }
+  const short = s
+    .replace(/\s*[([{][^)\]}]*[)\]}]/g, "")
+    .replace(/[\s\-–·|:]+(api|torrents?|tracker)$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return short || s;
+}
+
 /** Nombre corto del tracker a partir de su URL de announce: «tracker.example.org». */
 export function trackerHost(url: string | undefined): string | undefined {
   if (!url) return undefined;

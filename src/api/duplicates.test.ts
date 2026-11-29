@@ -1,6 +1,6 @@
 import type { HistoryRecord } from "./arr";
 import type { Torrent } from "./qbit";
-import { arrDownloadHistory, findDuplicates, seedGoal, trackerHost } from "./duplicates";
+import { arrDownloadHistory, findDuplicates, seedGoal, shortTracker, trackerHost } from "./duplicates";
 import { mockBackend } from "@/test/utils";
 
 const tor = (hash: string, extra: Partial<Torrent> = {}) =>
@@ -97,6 +97,16 @@ test("objetivo de siembra: ratio o tiempo, lo primero que llegue", () => {
     remainingSecs: 3600,
   });
   expect(seedGoal(tor("x", { max_ratio: 1, max_seeding_time: 120, ratio: 1.2, seeding_time: 60 }))?.met).toBe(true);
+});
+
+test("shortTracker", () => {
+  expect(shortTracker("TorrentLeech (API)")).toBe("TorrentLeech");
+  expect(shortTracker("HD-Olimpo [privado]")).toBe("HD-Olimpo");
+  expect(shortTracker("Wolfmax4K - API")).toBe("Wolfmax4K");
+  expect(shortTracker("example.org")).toBe("example");
+  expect(shortTracker("torrent.example.co.uk")).toBe("example");
+  expect(shortTracker("Uno")).toBe("Uno");
+  expect(shortTracker(undefined)).toBeUndefined();
 });
 
 test("trackerHost", () => {

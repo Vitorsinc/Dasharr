@@ -263,6 +263,7 @@ export const es = {
     seeded: "Sembrado",
     peers: "Semillas / pares",
     size: "Tamaño",
+    tracker: "Tracker",
     goalMet: "Seed cumplido",
     goalLeft: (left: string) => `Faltan ${left}`,
     goalRatio: (ratio: string) => `Ratio mínimo ${ratio}`,

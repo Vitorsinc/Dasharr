@@ -21,7 +21,7 @@ import { ConfirmDialog } from "@/components/Dialog";
 import { Empty, Loading, Segmented } from "@/components/ui";
 import { t } from "@/i18n/es";
 import { planRemoval, qbit, sharedContent, type Torrent } from "@/api/qbit";
-import { seedGoal, trackerHost, type DuplicateGroup, type DuplicateRole, type DuplicateTorrent, type SeedGoal } from "@/api/duplicates";
+import { seedGoal, shortTracker, trackerHost, type DuplicateGroup, type DuplicateRole, type DuplicateTorrent, type SeedGoal } from "@/api/duplicates";
 import { useDuplicates } from "@/hooks/useDuplicates";
 import { ruleFor } from "@/api/seedRules";
 import { errorMessage } from "@/lib/errors";
@@ -368,7 +368,7 @@ function TorrentLine({
     : item.grabbedAt
       ? t.duplicates.grabbed(formatDate(item.grabbedAt))
       : undefined;
-  const meta = [item.episodes, item.quality, source, when].filter(Boolean);
+  const meta = [item.episodes, item.quality, when].filter(Boolean);
   return (
     <li
       className={cn(
@@ -398,6 +398,12 @@ function TorrentLine({
           ) : null}
           <span className="truncate">{meta.join(" · ")}</span>
         </div>
+      </div>
+      <div
+        className="w-24 shrink-0 truncate text-sm text-muted"
+        title={host && host !== source ? `${t.duplicates.tracker}: ${source} (${host})` : `${t.duplicates.tracker}: ${source ?? "—"}`}
+      >
+        {shortTracker(source) ?? "—"}
       </div>
       <div className="w-20 shrink-0 text-right text-sm tabular-nums" title={t.duplicates.size}>
         {formatBytes(tr.size)}
