@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BarChart3, CheckCircle2, FlaskConical, History, Link2, Pencil, Plus, Radar, Trash2, type LucideIcon } from "lucide-react";
+import { BarChart3, CheckCircle2, FlaskConical, History, Link2, Pencil, Plus, Power, PowerOff, Radar, Trash2, type LucideIcon } from "lucide-react";
+import { ContextMenuArea } from "@/components/ContextMenu";
 import { Navigate, useParams } from "react-router-dom";
 import { toast } from "@/lib/toast";
 import { Page } from "@/components/Page";
@@ -135,7 +136,27 @@ function IndexerList() {
               const state = indexerState(ix, st);
               const why = failures[ix.id];
               return (
-                <div key={ix.id} className="flex items-center gap-4 px-4 py-3">
+                <ContextMenuArea
+                  key={ix.id}
+                  className="flex items-center gap-4 px-4 py-3"
+                  title={ix.name}
+                  entries={() => [
+                    {
+                      label: t.indexers.test,
+                      icon: CheckCircle2,
+                      disabled: testing.has(ix.id),
+                      onSelect: () => void test(ix).then(refresh),
+                    },
+                    {
+                      label: ix.enable ? t.indexers.disable(ix.name) : t.indexers.enable(ix.name),
+                      icon: ix.enable ? PowerOff : Power,
+                      onSelect: () => void toggle(ix),
+                    },
+                    { label: t.common.edit, icon: Pencil, onSelect: () => setDialog(ix as IndexerFull) },
+                    "-",
+                    { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => setDeleting(ix) },
+                  ]}
+                >
                   <Toggle
                     checked={ix.enable}
                     onChange={() => toggle(ix)}
@@ -178,7 +199,7 @@ function IndexerList() {
                   >
                     <Trash2 className="h-4 w-4" aria-hidden />
                   </button>
-                </div>
+                </ContextMenuArea>
               );
             })}
           </div>

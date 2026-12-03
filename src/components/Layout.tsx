@@ -9,6 +9,7 @@ import { useUpdateCheck } from "@/hooks/useUpdates";
 import { usePlexNotifications } from "@/hooks/usePlex";
 import { useGoogleSync } from "@/hooks/useGoogleSync";
 import { GoogleWelcome } from "./GoogleWelcome";
+import { ContextMenuHost } from "./ContextMenu";
 import { useHealthInBell } from "./HealthList";
 
 export function Layout() {
@@ -33,6 +34,7 @@ export function Layout() {
       </main>
       {narrow && <MobileNav />}
       <GoogleWelcome />
+      <ContextMenuHost />
       <Toaster
         position={narrow ? "top-center" : "bottom-right"}
         theme="system"
