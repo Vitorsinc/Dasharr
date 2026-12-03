@@ -26,6 +26,7 @@ import { PlexBadge } from "@/components/plex/PlexBadge";
 import { MyWatchChip } from "@/components/watch/MyWatch";
 import { useMyWatchedMovies } from "@/hooks/useMyWatched";
 import { RequestedBy } from "@/components/seerr/RequestedBy";
+import { ReportIssueButton } from "@/components/seerr/ReportIssue";
 import { movieItem } from "@/api/filmaffinity";
 import { radarr, type MinimumAvailability, type Movie } from "@/api/radarr";
 import { deleteWithTorrents } from "@/api/mediaTorrents";
@@ -57,14 +58,21 @@ function ReleaseInfo({ movie }: { movie: Movie }) {
   );
 }
 
-export function MovieDetail({ movie, onClose }: { movie: Movie | null; onClose: () => void }) {
+/** Abrir directamente un diálogo de la ficha (desde el menú contextual), sin la ficha detrás. */
+export type MovieIntent = "edit" | "rename" | "delete" | "deleteFile";
+
+export function MovieDetail({ movie, onClose, intent }: { movie: Movie | null; onClose: () => void; intent?: MovieIntent }) {
   const qc = useQueryClient();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState(intent === "delete");
   const [manual, setManual] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [deletingFile, setDeletingFile] = useState(false);
-  const [availability, setAvailability] = useState<MinimumAvailability>("released");
+  const [editing, setEditing] = useState(intent === "edit");
+  const [renaming, setRenaming] = useState(intent === "rename");
+  const [deletingFile, setDeletingFile] = useState(intent === "deleteFile");
+  const [availability, setAvailability] = useState<MinimumAvailability>(
+    intent === "edit" ? (movie?.minimumAvailability ?? "released") : "released",
+  );
+  /** Con `intent` solo está ese diálogo: al cerrarlo se cierra todo. */
+  const done = () => intent && onClose();
   const meta = useRadarrMeta();
   const myWatched = useMyWatchedMovies();
   if (!movie) return null;
@@ -80,7 +88,7 @@ export function MovieDetail({ movie, onClose }: { movie: Movie | null; onClose: 
   const status = movie.hasFile ? t.library.statusDownloaded : movie.monitored ? t.library.statusMissing : t.library.statusUnmonitored;
   return (
     <>
-      <Dialog open onOpenChange={(o) => !o && onClose()} title={`${movie.title} (${movie.year})`} wide backdrop={fanartUrl("radarr", movie)}>
+      <Dialog open={!intent} onOpenChange={(o) => !o && onClose()} title={`${movie.title} (${movie.year})`} wide backdrop={fanartUrl("radarr", movie)}>
         <div className="flex flex-col gap-5 md:flex-row md:gap-6">
           <aside className="grid shrink-0 grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-4 md:flex md:w-48 md:flex-col md:gap-5">
             <div className="relative w-full">
@@ -144,6 +152,7 @@ export function MovieDetail({ movie, onClose }: { movie: Movie | null; onClose: 
             <MyWatchChip watch={myWatched?.get({ tmdbId: movie.tmdbId, imdbId: movie.imdbId })} />
             <MovieWatchHistory refs={movieRefs(movie)} />
             <RequestedBy type="movie" tmdbId={movie.tmdbId} />
+            <ReportIssueButton type="movie" tmdbId={movie.tmdbId} title={movie.title} />
             <PlexBadge kind="movie" ids={{ tmdbId: movie.tmdbId, imdbId: movie.imdbId }} />
             <ArrHistory service="radarr" id={movie.id} load={() => radarr.getHistory(movie.id)} />
             <div className="mt-auto flex flex-wrap gap-2">
@@ -219,7 +228,10 @@ export function MovieDetail({ movie, onClose }: { movie: Movie | null; onClose: 
             await radarr.updateMovie(movie, { ...v, minimumAvailability: availability });
             await qc.invalidateQueries({ queryKey: ["radarr"] });
           }}
-          onClose={() => setEditing(false)}
+          onClose={() => {
+            setEditing(false);
+            done();
+          }}
         />
       )}
       {renaming && (
@@ -231,19 +243,28 @@ export function MovieDetail({ movie, onClose }: { movie: Movie | null; onClose: 
             (await radarr.getRenamePreview(movie.id)).map((r) => ({ fileId: r.movieFileId, existingPath: r.existingPath, newPath: r.newPath }))
           }
           onRename={() => radarr.renameMovie(movie.id)}
-          onClose={() => setRenaming(false)}
+          onClose={() => {
+            setRenaming(false);
+            done();
+          }}
         />
       )}
       <ConfirmDialog
         open={deletingFile}
-        onOpenChange={setDeletingFile}
+        onOpenChange={(o) => {
+          setDeletingFile(o);
+          if (!o) done();
+        }}
         title={t.movieTools.deleteFileTitle}
         message={t.movieTools.deleteFileMessage(movie.title)}
         onConfirm={() => movie.movieFile?.id != null && run(() => radarr.deleteMovieFile(movie.movieFile!.id!), t.seriesTools.fileDeleted)}
       />
       <DeleteMediaDialog
         open={confirm}
-        onOpenChange={setConfirm}
+        onOpenChange={(o) => {
+          setConfirm(o);
+          if (!o) done();
+        }}
         title={t.library.deleteMovie}
         message={t.library.deleteMessage(movie.title)}
         exclusionLabel={t.library.addExclusion}

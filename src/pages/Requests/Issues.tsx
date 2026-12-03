@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CheckCircle2, MessageSquare, RotateCcw, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/Dialog";
+import { ContextMenuArea } from "@/components/ContextMenu";
 import { ErrorPanel } from "@/components/ErrorPanel";
 import { Empty, Loading, Pager, Segmented, Spinner } from "@/components/ui";
 import { SeerrAvatar } from "@/components/seerr/RequestRow";
@@ -33,7 +34,18 @@ function IssueRow({ issue }: { issue: Issue }) {
 
   return (
     <div className="px-4 py-3">
-      <div className="flex items-center gap-4">
+      <ContextMenuArea
+        className="flex items-center gap-4"
+        title={title}
+        entries={() => [
+          resolved
+            ? { label: t.seerr.reopen, icon: RotateCcw, onSelect: () => run(() => seerr.setIssueStatus(issue.id, "open"), t.seerr.reopened) }
+            : { label: t.seerr.resolve, icon: CheckCircle2, onSelect: () => run(() => seerr.setIssueStatus(issue.id, "resolved"), t.seerr.resolved) },
+          { label: t.seerr.comments(comments.length), icon: MessageSquare, onSelect: () => setOpen(true) },
+          "-",
+          { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => setDeleting(true) },
+        ]}
+      >
         <div className="h-[72px] w-12 shrink-0 overflow-hidden rounded-md bg-surface-2">
           {poster && <img src={poster} alt="" loading="lazy" className="h-full w-full object-cover" />}
         </div>
@@ -76,7 +88,7 @@ function IssueRow({ issue }: { issue: Issue }) {
             <Trash2 className="h-4 w-4" aria-hidden />
           </button>
         </div>
-      </div>
+      </ContextMenuArea>
       {open && (
         <div className="ml-16 mt-3 flex flex-col gap-2">
           {comments.map((c) => (

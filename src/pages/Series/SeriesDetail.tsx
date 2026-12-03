@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FileX, FolderSearch, Pencil, RefreshCw, Search, TextCursorInput, Trash2 } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, FileX, FolderSearch, Pencil, RefreshCw, Search, TextCursorInput, Trash2, User } from "lucide-react";
+import { ContextMenuArea, type MenuEntry } from "@/components/ContextMenu";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
 import { ArrRatings } from "@/components/media/ArrRatings";
@@ -16,6 +17,7 @@ import { Loading, ProgressBar } from "@/components/ui";
 import { fanartUrl, posterUrl, type ReleaseQuery } from "@/api/arr";
 import { PlexBadge } from "@/components/plex/PlexBadge";
 import { RequestedBy } from "@/components/seerr/RequestedBy";
+import { ReportIssueButton } from "@/components/seerr/ReportIssue";
 import { seriesItem } from "@/api/filmaffinity";
 import { episodeStatus, sonarr, type Episode, type EpisodeFile, type MonitorChange, type Series, type SeriesType } from "@/api/sonarr";
 import { deleteWithTorrents, findSeasonTorrents } from "@/api/mediaTorrents";
@@ -72,9 +74,21 @@ function SeasonBlock({
   const seasonFiles = [...new Set(episodes.map((e) => e.episodeFileId).filter((id): id is number => !!id))]
     .map((id) => files.get(id))
     .filter((f): f is EpisodeFile => !!f);
+  const seasonName = t.library.season(season);
+  const seasonMenu = (): MenuEntry[] => [
+    { label: t.library.searchNow, icon: Search, onSelect: () => run(() => sonarr.searchSeason(series.id, season), t.library.searchStarted) },
+    { label: t.releases.manual, icon: User, onSelect: () => onManual({ seriesId: series.id, seasonNumber: season }, `${series.title} · ${seasonName}`) },
+    {
+      label: seasonMonitored ? t.library.monitorOff : t.library.monitorOn,
+      icon: seasonMonitored ? EyeOff : Eye,
+      onSelect: () => run(() => sonarr.setSeasonMonitored(series, season, !seasonMonitored)),
+    },
+    "-",
+    seasonFiles.length > 0 && { label: t.seriesTools.deleteSeason, icon: Trash2, danger: true, onSelect: () => onDeleteSeason(seasonFiles, seasonMonitored) },
+  ];
   return (
     <div className="card overflow-hidden">
-      <div className="flex items-center gap-3 px-4 py-3">
+      <ContextMenuArea className="flex items-center gap-3 px-4 py-3" entries={seasonMenu} title={`${series.title} · ${seasonName}`}>
         <MonitorToggle
           monitored={seasonMonitored}
           what={t.library.season(season)}
@@ -107,7 +121,7 @@ function SeasonBlock({
         >
           <Trash2 className="h-4 w-4" />
         </button>
-      </div>
+      </ContextMenuArea>
       {open && (
         <ul className="divide-y divide-border border-t border-border">
           {episodes.map((e) => {
@@ -115,8 +129,19 @@ function SeasonBlock({
             const plays = watch?.get(episodeKey(e.seasonNumber, e.episodeNumber)) ?? [];
             const file = e.episodeFileId ? files.get(e.episodeFileId) : undefined;
             const code = `${e.seasonNumber}x${String(e.episodeNumber).padStart(2, "0")}`;
+            const epMenu = (): MenuEntry[] => [
+              { label: t.library.searchNow, icon: Search, onSelect: () => run(() => sonarr.searchEpisodes([e.id]), t.library.searchStarted) },
+              { label: t.releases.manual, icon: User, onSelect: () => onManual({ episodeId: e.id }, `${series.title} · ${code}`) },
+              {
+                label: e.monitored ? t.library.monitorOff : t.library.monitorOn,
+                icon: e.monitored ? EyeOff : Eye,
+                onSelect: () => run(() => sonarr.setEpisodesMonitored([e.id], !e.monitored)),
+              },
+              "-",
+              file && { label: t.seriesTools.deleteFile, icon: FileX, danger: true, onSelect: () => onDeleteFile(file, `${series.title} ${code}`) },
+            ];
             return (
-              <li key={e.id} className="px-4 py-2 text-sm">
+              <ContextMenuArea as="li" key={e.id} className="px-4 py-2 text-sm" entries={epMenu} title={`${code} · ${e.title}`}>
                 <div className="flex items-center gap-3">
                   <MonitorToggle
                     monitored={e.monitored}
@@ -161,7 +186,7 @@ function SeasonBlock({
                     <PlayList plays={plays} />
                   </div>
                 )}
-              </li>
+              </ContextMenuArea>
             );
           })}
         </ul>
@@ -170,9 +195,14 @@ function SeasonBlock({
   );
 }
 
-export function SeriesDetail({ series, onClose }: { series: Series | null; onClose: () => void }) {
+/** Abrir directamente un diálogo de la ficha (desde el menú contextual), sin la ficha detrás. */
+export type SeriesIntent = "edit" | "rename" | "delete";
+
+export function SeriesDetail({ series, onClose, intent }: { series: Series | null; onClose: () => void; intent?: SeriesIntent }) {
   const qc = useQueryClient();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState(intent === "delete");
+  /** Con `intent` solo está ese diálogo: al cerrarlo se cierra todo. */
+  const done = () => intent && onClose();
   const [manual, setManual] = useState<{ query: ReleaseQuery; what: string } | null>(null);
   const episodes = useEpisodes(series?.id);
   const episodeFiles = useEpisodeFiles(series?.id);
@@ -181,9 +211,9 @@ export function SeriesDetail({ series, onClose }: { series: Series | null; onClo
     [episodeFiles.data],
   );
   const meta = useSonarrMeta();
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(intent === "edit");
   const [monitorChange, setMonitorChange] = useState<MonitorChange | "">("");
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState(intent === "rename");
   const [deleting, setDeleting] = useState<{ file: EpisodeFile; what: string } | null>(null);
   const [deletingSeason, setDeletingSeason] = useState<{ season: number; files: EpisodeFile[]; monitored: boolean } | null>(null);
   const watchQ = useMediaHistory(series ? showRefs(series) : []);
@@ -214,7 +244,7 @@ export function SeriesDetail({ series, onClose }: { series: Series | null; onClo
   const st = series.statistics;
   return (
     <>
-      <Dialog open onOpenChange={(o) => !o && onClose()} title={series.title} wide backdrop={fanartUrl("sonarr", series)}>
+      <Dialog open={!intent} onOpenChange={(o) => !o && onClose()} title={series.title} wide backdrop={fanartUrl("sonarr", series)}>
         <div className="flex flex-col gap-6">
           <div className="flex flex-col gap-5 md:flex-row md:gap-6">
             <aside className="grid shrink-0 grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-4 md:flex md:w-48 md:flex-col md:gap-5">
@@ -271,6 +301,7 @@ export function SeriesDetail({ series, onClose }: { series: Series | null; onClo
               {series.overview && <p className="text-sm leading-relaxed text-fg">{series.overview}</p>}
               <PlexBadge kind="show" ids={{ tvdbId: series.tvdbId, tmdbId: series.tmdbId, imdbId: series.imdbId }} />
               <RequestedBy type="tv" tmdbId={series.tmdbId} />
+              <ReportIssueButton type="tv" tmdbId={series.tmdbId} title={series.title} />
               <MediaTags service="sonarr" value={series.tags ?? []} onChange={(tags) => run(() => sonarr.setTags(series, tags), t.manage.tags.saved)} />
               <div className="mt-auto flex flex-wrap gap-2">
                 <button className="btn-primary" onClick={() => run(() => sonarr.searchSeries(series.id), t.library.searchStarted)}>
@@ -360,10 +391,21 @@ export function SeriesDetail({ series, onClose }: { series: Series | null; onClo
             await sonarr.updateSeries(series, { ...v, monitor: monitorChange || undefined });
             await qc.invalidateQueries({ queryKey: ["sonarr"] });
           }}
-          onClose={() => setEditing(false)}
+          onClose={() => {
+            setEditing(false);
+            done();
+          }}
         />
       )}
-      {renaming && <RenameDialog series={series} onClose={() => setRenaming(false)} />}
+      {renaming && (
+        <RenameDialog
+          series={series}
+          onClose={() => {
+            setRenaming(false);
+            done();
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!deleting}
         onOpenChange={(o) => !o && setDeleting(null)}
@@ -402,7 +444,10 @@ export function SeriesDetail({ series, onClose }: { series: Series | null; onClo
       )}
       <DeleteMediaDialog
         open={confirm}
-        onOpenChange={setConfirm}
+        onOpenChange={(o) => {
+          setConfirm(o);
+          if (!o) done();
+        }}
         title={t.library.deleteSeries}
         message={t.library.deleteMessage(series.title)}
         exclusionLabel={t.library.addExclusion}

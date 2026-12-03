@@ -16,10 +16,11 @@ import {
   type MovieDetails,
   type TvDetails,
 } from "@/api/seerr";
-import { useSeerrMe, useSeerrMedia, useSeerrRun, useSeerrServerDetails, useSeerrServers, useSeerrUsers } from "@/hooks/useSeerr";
+import { useSeerrMe, useSeerrMedia, useSeerrRun, useSeerrServers, useSeerrUsers } from "@/hooks/useSeerr";
 import { t } from "@/i18n/es";
 import { cn } from "@/lib/cn";
 import { MediaStatusChip } from "./RequestRow";
+import { ServerFields, useServerChoice } from "./ServerOptions";
 
 export interface RequestTarget {
   type: MediaType;
@@ -51,21 +52,12 @@ function Form({ target, details, onDone }: { target: RequestTarget; details: Mov
   const has4k = (servers.data ?? []).some((s) => s.is4k);
   const [is4k, setIs4k] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(true);
 
   // Servidor, perfil y carpeta: por defecto los de Seerr; solo se envían si se cambian.
-  const candidates = (servers.data ?? []).filter((s) => s.is4k === is4k);
-  const defaultServer = candidates.find((s) => s.isDefault) ?? candidates[0];
-  const [serverId, setServerId] = useState<number | undefined>();
-  const server = candidates.find((s) => s.id === serverId) ?? defaultServer;
-  const serverDetails = useSeerrServerDetails(target.type, showAdvanced ? server?.id : undefined);
-  const [profileId, setProfileId] = useState<number | undefined>();
-  const [rootFolder, setRootFolder] = useState<string | undefined>();
-  useEffect(() => {
-    setServerId(undefined);
-    setProfileId(undefined);
-    setRootFolder(undefined);
-  }, [is4k]);
+  const choice = useServerChoice(target.type, is4k, { enabled: showAdvanced });
+  const { server, profileId, rootFolder, reset: resetChoice } = choice;
+  useEffect(() => resetChoice(), [is4k, resetChoice]);
 
   const me = useSeerrMe();
   const users = useSeerrUsers();
@@ -199,56 +191,7 @@ function Form({ target, details, onDone }: { target: RequestTarget; details: Mov
         </button>
         {showAdvanced && (
           <div className="mt-3 grid gap-4 md:grid-cols-2">
-            {candidates.length > 1 && (
-              <label className="block">
-                <span className="label">{t.seerr.server}</span>
-                <select
-                  className="input"
-                  value={server?.id ?? ""}
-                  onChange={(e) => {
-                    setServerId(Number(e.target.value));
-                    setProfileId(undefined);
-                    setRootFolder(undefined);
-                  }}
-                >
-                  {candidates.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.isDefault ? t.seerr.defaultOption(s.name) : s.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="block">
-              <span className="label">{t.seerr.profile}</span>
-              <select
-                className="input"
-                value={profileId ?? server?.activeProfileId ?? ""}
-                onChange={(e) => setProfileId(Number(e.target.value))}
-                disabled={!serverDetails.data}
-              >
-                {(serverDetails.data?.profiles ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.id === server?.activeProfileId ? t.seerr.defaultOption(p.name) : p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">{t.seerr.rootFolder}</span>
-              <select
-                className="input"
-                value={rootFolder ?? server?.activeDirectory ?? ""}
-                onChange={(e) => setRootFolder(e.target.value)}
-                disabled={!serverDetails.data}
-              >
-                {(serverDetails.data?.rootFolders ?? []).map((f) => (
-                  <option key={f.id} value={f.path}>
-                    {f.path === server?.activeDirectory ? t.seerr.defaultOption(f.path) : f.path}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ServerFields choice={choice} />
             {(users.data?.results.length ?? 0) > 1 && (
               <label className="block">
                 <span className="label">{t.seerr.asUser}</span>

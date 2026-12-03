@@ -1,8 +1,20 @@
 import { useCallback } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
 import { errorMessage } from "@/lib/errors";
-import { seerr, seerrReason, type DiscoverKind, type MovieDetails, type TvDetails, type IssueFilter, type MediaType, type RequestFilter } from "@/api/seerr";
+import { t } from "@/i18n/es";
+import {
+  seerr,
+  seerrReason,
+  type DiscoverKind,
+  type MovieDetails,
+  type TvDetails,
+  type IssueFilter,
+  type MediaType,
+  type NewIssue,
+  type RequestEdit,
+  type RequestFilter,
+} from "@/api/seerr";
 import { REFRESH, useServiceQuery } from "./useServiceQuery";
 
 export const SEERR_PAGE = 20;
@@ -80,4 +92,33 @@ export function useSeerrRun() {
     },
     [qc],
   );
+}
+
+/** Guarda los cambios de una solicitud pendiente y, si se pide, la aprueba a continuación. */
+export function useSeerrEditRequest() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: number; edit: RequestEdit; approve?: boolean; title: string }) => {
+      await seerr.updateRequest(v.id, v.edit);
+      if (v.approve) await seerr.approve(v.id);
+    },
+    onSuccess: async (_d, v) => {
+      toast.success(v.approve ? t.seerr.savedApproved(v.title) : t.seerr.saved(v.title));
+      await qc.invalidateQueries({ queryKey: ["seerr"] });
+    },
+    onError: (e) => toast.error(seerrReason(e) ?? errorMessage(e, "seerr")),
+  });
+}
+
+/** Reporta un problema de una película o serie (`POST /issue`). */
+export function useSeerrReportIssue() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { issue: NewIssue; title: string }) => seerr.createIssue(v.issue),
+    onSuccess: async (_d, v) => {
+      toast.success(t.seerr.issueSent(v.title));
+      await qc.invalidateQueries({ queryKey: ["seerr"] });
+    },
+    onError: (e) => toast.error(seerrReason(e) ?? errorMessage(e, "seerr")),
+  });
 }

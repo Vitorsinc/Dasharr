@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Check, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, Pencil, RotateCcw, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/Dialog";
+import { ContextMenuArea, type MenuEntry } from "@/components/ContextMenu";
 import { Avatar } from "@/components/Avatar";
 import { Spinner } from "@/components/ui";
 import { MediaStatus, RequestStatus, seerr, titleOf, tmdbImage, userName, yearOf, type MediaRequest, type SeerrUser } from "@/api/seerr";
@@ -9,6 +10,7 @@ import { t } from "@/i18n/es";
 import { cn } from "@/lib/cn";
 import { formatAge } from "@/lib/format";
 import { imageUrl } from "@/lib/tauri";
+import { EditRequestDialog } from "./EditRequestDialog";
 
 const requestTone: Record<number, string> = {
   [RequestStatus.Pending]: "bg-warning/15 text-warning",
@@ -47,6 +49,7 @@ export function RequestRow({ request, compact }: { request: MediaRequest; compac
   const details = useSeerrMedia(request.type, request.media?.tmdbId);
   const [busy, setBusy] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [editing, setEditing] = useState(false);
   const title = details.data ? titleOf(details.data) : `TMDB ${request.media?.tmdbId ?? "?"}`;
   const year = details.data ? yearOf(details.data) : "";
   const seasons = (request.seasons ?? []).map((s) => s.seasonNumber).sort((a, b) => a - b);
@@ -60,9 +63,21 @@ export function RequestRow({ request, compact }: { request: MediaRequest; compac
 
   const pending = request.status === RequestStatus.Pending;
   const failed = request.status === RequestStatus.Failed;
+  const menu = (): MenuEntry[] => [
+    pending && { label: t.seerr.approve, icon: Check, disabled: !!busy, onSelect: () => act("approve", () => seerr.approve(request.id), t.seerr.approved(title)) },
+    pending && { label: t.seerr.edit, icon: Pencil, disabled: !!busy, onSelect: () => setEditing(true) },
+    pending && { label: t.seerr.decline, icon: X, disabled: !!busy, onSelect: () => act("decline", () => seerr.decline(request.id), t.seerr.declined(title)) },
+    failed && { label: t.seerr.retry, icon: RotateCcw, disabled: !!busy, onSelect: () => act("retry", () => seerr.retry(request.id), t.seerr.retried(title)) },
+    "-",
+    { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => setDeleting(true) },
+  ];
 
   return (
-    <div className={cn("flex items-center gap-3 px-3 sm:gap-4 sm:px-4", compact ? "py-2.5" : "py-3")}>
+    <ContextMenuArea
+      className={cn("flex items-center gap-3 px-3 sm:gap-4 sm:px-4", compact ? "py-2.5" : "py-3")}
+      entries={menu}
+      title={year ? `${title} (${year})` : title}
+    >
       <div className={cn("shrink-0 overflow-hidden rounded-md bg-surface-2", compact ? "h-14 w-10" : "h-[72px] w-12")}>
         {poster && <img src={poster} alt="" loading="lazy" className="h-full w-full object-cover" />}
       </div>
@@ -101,6 +116,15 @@ export function RequestRow({ request, compact }: { request: MediaRequest; compac
               {!compact && <span className="hidden sm:inline">{t.seerr.approve}</span>}
             </button>
             <button
+              className="btn-outline px-2.5 py-1.5"
+              disabled={!!busy}
+              onClick={() => setEditing(true)}
+              aria-label={`${t.seerr.edit}: ${title}`}
+            >
+              <Pencil className="h-4 w-4" aria-hidden />
+              {!compact && <span className="hidden sm:inline">{t.seerr.edit}</span>}
+            </button>
+            <button
               className="btn-outline px-2.5 py-1.5 hover:text-danger"
               disabled={!!busy}
               onClick={() => act("decline", () => seerr.decline(request.id), t.seerr.declined(title))}
@@ -133,6 +157,7 @@ export function RequestRow({ request, compact }: { request: MediaRequest; compac
           </button>
         )}
       </div>
+      {pending && <EditRequestDialog request={request} title={title} open={editing} onClose={() => setEditing(false)} />}
       <ConfirmDialog
         open={deleting}
         onOpenChange={setDeleting}
@@ -140,6 +165,6 @@ export function RequestRow({ request, compact }: { request: MediaRequest; compac
         message={t.seerr.deleteMessage(title)}
         onConfirm={() => run(() => seerr.deleteRequest(request.id), t.seerr.deleted)}
       />
-    </div>
+    </ContextMenuArea>
   );
 }
