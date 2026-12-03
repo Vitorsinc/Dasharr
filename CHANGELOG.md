@@ -12,6 +12,31 @@ También se puede lanzar a mano en Actions → Release → «Run workflow» indi
 
 ## [Sin publicar]
 
+## [0.9.0] - 2026-12-03
+
+### Añadido
+- Radarr y Sonarr: nueva pestaña Cola en Actividad, con filtros (avisos, por importar, retrasados) y para quitar o
+  bloquear varios elementos a la vez. En Gestionar, tareas programadas que puedes lanzar a mano y perfiles de
+  release de Sonarr.
+- qBittorrent: mover a otra carpeta, renombrar, poner y quitar etiquetas y fijar límites de velocidad, uno a uno o
+  en bloque.
+- Bazarr: sincronizar, borrar y subir subtítulos desde la página de Subtítulos.
+- Seerr: editar una solicitud (perfil, carpeta, temporadas, servidor, idioma y etiquetas) y reportar una incidencia
+  desde la ficha de una película o serie.
+- Nueva página Servidor (Beszel) con el historial de CPU, memoria, disco y red, y los contenedores Docker.
+- aMule (a través de Mularr) como servicio nuevo, con su propia página de Descargas.
+- Menú contextual: clic derecho (o pulsación larga en el móvil) en listas y tarjetas con las acciones habituales.
+- Ajustes: valores por defecto al añadir (carpeta, perfil, búsqueda, disponibilidad mínima y seguimiento), con
+  series y anime por separado.
+
+### Cambiado
+- Al añadir una película o serie siempre se muestra el diálogo con las opciones, ya rellenas con tus valores por
+  defecto.
+
+### Corregido
+- Gestionar → Etiquetas: borrar una etiqueta en uso la quita antes de las películas y series que la llevan, y si
+  la usa un perfil o un indexador explica dónde quitarla.
+
 ## [0.8.0] - 2026-11-28
 
 ### Añadido
