@@ -1,6 +1,6 @@
 import { t } from "@/i18n/es";
 import { apiRequest, type ApiCall } from "@/lib/tauri";
-import { isApiError } from "@/lib/types";
+import { isApiError, type FilePart } from "@/lib/types";
 import type { HealthItem } from "./arr";
 
 export interface SubLang {
@@ -56,6 +56,51 @@ export interface SubtitleCandidate {
 }
 
 export type ManualSubTarget = { kind: "movie"; radarrId: number } | { kind: "episode"; seriesId: number; episodeId: number };
+
+/** Subtítulo que Bazarr tiene de una película o episodio. `path` es null si va incrustado en el vídeo. */
+export interface ExistingSub {
+  name: string;
+  code2: string;
+  code3?: string;
+  path: string | null;
+  forced: boolean;
+  hi: boolean;
+  file_size?: number | null;
+  embedded_track_id?: number | null;
+}
+
+export interface BazarrLanguage {
+  name: string;
+  code2: string;
+  code3?: string;
+  enabled: boolean;
+}
+
+export interface LibraryMovie {
+  title: string;
+  year?: string;
+  radarrId: number;
+  subtitles: ExistingSub[];
+}
+
+export interface LibrarySeries {
+  title: string;
+  year?: string;
+  sonarrSeriesId: number;
+  episodeFileCount?: number | null;
+}
+
+export interface LibraryEpisode {
+  title: string;
+  season: number;
+  episode: number;
+  sonarrSeriesId: number;
+  sonarrEpisodeId: number;
+  subtitles: ExistingSub[];
+}
+
+/** Extensiones que Bazarr acepta al subir (`SUBTITLE_EXTENSIONS` de subliminal_patch; rechaza el resto con un error). */
+export const SUBTITLE_FILE_EXTENSIONS = [".srt", ".ass", ".ssa", ".sub", ".vtt"] as const;
 
 /** Acciones del historial de Bazarr. */
 export const HISTORY_ACTIONS = ["deleted", "downloaded", "manual", "upgraded", "uploaded", "synced", "translated"] as const;
@@ -156,6 +201,59 @@ export const bazarr = {
         provider: c.provider,
         subtitle: c.subtitle,
       },
+    }),
+  /** Idiomas que Bazarr conoce; `enabled` los marca los que has activado en sus ajustes. */
+  getLanguages: async () => (await apiRequest<BazarrLanguage[] | null>("bazarr", { path: "/api/system/languages" })) ?? [],
+  /** Todas las películas con los subtítulos que Bazarr conoce de cada una. */
+  getLibraryMovies: async () =>
+    (await apiRequest<{ data?: LibraryMovie[] }>("bazarr", { path: "/api/movies", query: { start: 0, length: -1 } })).data ?? [],
+  getLibrarySeries: async () =>
+    (await apiRequest<{ data?: LibrarySeries[] }>("bazarr", { path: "/api/series", query: { start: 0, length: -1 } })).data ?? [],
+  /** Episodios de una serie con sus subtítulos (Bazarr pide el id como `seriesid[]`). */
+  getLibraryEpisodes: async (seriesId: number) =>
+    (await apiRequest<{ data?: LibraryEpisode[] }>("bazarr", { path: "/api/episodes", query: { "seriesid[]": seriesId } })).data ?? [],
+  /**
+   * Reajusta el tiempo del subtítulo con el audio del vídeo (ffsubsync). Puede tardar minutos. Bazarr exige
+   * `"True"`/`"False"` con mayúscula y que `path` sea un archivo que exista (los incrustados no se pueden).
+   */
+  syncSubtitle: (target: ManualSubTarget, s: ExistingSub) =>
+    patchSubtitles({
+      path: "/api/subtitles",
+      query: {
+        action: "sync",
+        language: s.code2,
+        path: s.path,
+        type: target.kind,
+        id: target.kind === "movie" ? target.radarrId : target.episodeId,
+        forced: bool(s.forced),
+        hi: bool(s.hi),
+      },
+    }),
+  /** Borra el archivo del subtítulo del disco. Aquí `forced`/`hi` van en minúscula (así los documenta Bazarr). */
+  deleteSubtitle: (target: ManualSubTarget, s: ExistingSub) =>
+    apiRequest<unknown>("bazarr", {
+      method: "DELETE",
+      path: target.kind === "movie" ? "/api/movies/subtitles" : "/api/episodes/subtitles",
+      query: {
+        ...(target.kind === "movie" ? { radarrid: target.radarrId } : { seriesid: target.seriesId, episodeid: target.episodeId }),
+        ...flags({ name: s.name, code2: s.code2, forced: s.forced, hi: s.hi }),
+        path: s.path,
+      },
+    }),
+  /** Sube un subtítulo propio. OJO: al subir, Bazarr solo entiende `forced`/`hi` en minúscula exacta (`true`). */
+  uploadSubtitle: (target: ManualSubTarget, o: { file: Omit<FilePart, "field">; language: string; forced: boolean; hi: boolean }) =>
+    apiRequest<unknown>("bazarr", {
+      method: "POST",
+      path: target.kind === "movie" ? "/api/movies/subtitles" : "/api/episodes/subtitles",
+      form: {
+        ...(target.kind === "movie"
+          ? { radarrid: String(target.radarrId) }
+          : { seriesid: String(target.seriesId), episodeid: String(target.episodeId) }),
+        language: o.language,
+        forced: String(o.forced),
+        hi: String(o.hi),
+      },
+      files: [{ ...o.file, field: "file" }],
     }),
   getHistory: async (kind: "movies" | "episodes") =>
     (await apiRequest<{ data?: SubHistoryRecord[] }>("bazarr", { path: `/api/${kind}/history`, query: { start: 0, length: 100 } })).data ??
