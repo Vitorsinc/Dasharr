@@ -13,10 +13,12 @@ pub enum ServiceKind {
     Plex,
     Seerr,
     Beszel,
+    /// aMule a través de Mularr, que imita la API de qBittorrent bajo `/api/as-qbittorrent`.
+    Amule,
 }
 
 impl ServiceKind {
-    pub const ALL: [ServiceKind; 9] = [
+    pub const ALL: [ServiceKind; 10] = [
         ServiceKind::Radarr,
         ServiceKind::Sonarr,
         ServiceKind::Prowlarr,
@@ -26,6 +28,7 @@ impl ServiceKind {
         ServiceKind::Plex,
         ServiceKind::Seerr,
         ServiceKind::Beszel,
+        ServiceKind::Amule,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -39,6 +42,7 @@ impl ServiceKind {
             ServiceKind::Plex => "plex",
             ServiceKind::Seerr => "seerr",
             ServiceKind::Beszel => "beszel",
+            ServiceKind::Amule => "amule",
         }
     }
 
@@ -59,6 +63,8 @@ impl ServiceKind {
             ServiceKind::Seerr => "/api/v1/status",
             // Salud de PocketBase, pública.
             ServiceKind::Beszel => "/api/health",
+            // La versión de la API de qBittorrent de Mularr es pública (`/health` devuelve la web).
+            ServiceKind::Amule => "/api/as-qbittorrent/api/v2/app/version",
         }
     }
 }

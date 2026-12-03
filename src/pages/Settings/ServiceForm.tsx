@@ -21,6 +21,7 @@ const defaultPorts: Record<ServiceKind, number> = {
   plex: 32400,
   seerr: 5055,
   beszel: 8090,
+  amule: 8940,
 };
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
@@ -115,8 +116,9 @@ export function ServiceForm({ service, view, route }: { service: ServiceKind; vi
   const isTracearr = service === "tracearr";
   const isPlex = service === "plex";
   const isBeszel = service === "beszel";
-  /** Servicios que se autentican con usuario y contraseña (y, opcionalmente, una API key). */
-  const usesLogin = isQbit || isBeszel;
+  const isAmule = service === "amule";
+  /** Servicios que se autentican con usuario y contraseña (y, opcionalmente, una API key). En Mularr es todo opcional. */
+  const usesLogin = isQbit || isBeszel || isAmule;
   /** Usan la cabecera Authorization, que choca con el Basic del proxy inverso. */
   const noProxy = isTracearr || isBeszel;
   const [localUrl, setLocalUrl] = useState(view?.config.localUrl ?? "");
@@ -200,7 +202,7 @@ export function ServiceForm({ service, view, route }: { service: ServiceKind; vi
         {configured && <StatusBadge route={route} />}
       </div>
       <div className="grid gap-4 md:grid-cols-2">
-        <Field label={t.settings.localUrl}>
+        <Field label={t.settings.localUrl} hint={isAmule ? t.settings.amuleUrlHint : undefined}>
           <input
             className="input"
             value={localUrl}
@@ -237,8 +239,8 @@ export function ServiceForm({ service, view, route }: { service: ServiceKind; vi
               />
             </Field>
             <Field
-              label={isBeszel ? t.settings.beszelApiKey : t.settings.qbitApiKey}
-              hint={isBeszel ? t.settings.beszelApiKeyHint : t.settings.qbitApiKeyHint}
+              label={isBeszel ? t.settings.beszelApiKey : isAmule ? t.settings.amuleApiKey : t.settings.qbitApiKey}
+              hint={isBeszel ? t.settings.beszelApiKeyHint : isAmule ? t.settings.amuleLoginHint : t.settings.qbitApiKeyHint}
             >
               <input
                 className="input font-mono"

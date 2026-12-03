@@ -36,6 +36,7 @@ import tracearrLogo from "@/assets/services/tracearr.svg";
 import plexLogo from "@/assets/services/plex.svg";
 import seerrLogo from "@/assets/services/seerr.svg";
 import beszelLogo from "@/assets/services/beszel.svg";
+import amuleLogo from "@/assets/services/amule.svg";
 import { ServerStats } from "@/components/ServerStats";
 
 const servicePage: Record<ServiceKind, string> = {
@@ -49,6 +50,7 @@ const servicePage: Record<ServiceKind, string> = {
   seerr: "/solicitudes",
   // Sin página propia: sus datos están en la propia Inicio («Servidor»).
   beszel: "/",
+  amule: "/amule",
 };
 
 const serviceLogo: Record<ServiceKind, string> = {
@@ -61,6 +63,7 @@ const serviceLogo: Record<ServiceKind, string> = {
   plex: plexLogo,
   seerr: seerrLogo,
   beszel: beszelLogo,
+  amule: amuleLogo,
 };
 
 /** Botón a la derecha de la tarjeta que abre la web del servicio en el navegador (externa, si no local). */

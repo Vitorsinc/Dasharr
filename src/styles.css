@@ -25,6 +25,7 @@
   --plex: 133 93 0;
   --seerr: 142 68 214;
   --beszel: 4 128 96;
+  --amule: 194 65 12;
   --success: 21 128 61;
   --warning: 180 83 9;
   --danger: 200 30 30;
@@ -46,6 +47,7 @@
   --plex: 235 175 44;
   --seerr: 206 150 252;
   --beszel: 45 212 160;
+  --amule: 251 146 60;
   --success: 74 222 128;
   --warning: 251 191 36;
   --danger: 248 113 113;
@@ -57,6 +59,7 @@
 [data-service="plex"] { --accent: var(--plex); }
 [data-service="seerr"] { --accent: var(--seerr); }
 [data-service="beszel"] { --accent: var(--beszel); }
+[data-service="amule"] { --accent: var(--amule); }
 
 html,
 body,

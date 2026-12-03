@@ -23,6 +23,9 @@ export async function serviceVersion(service: ServiceKind): Promise<string> {
       return str((await apiRequest<{ version?: unknown } | null>(service, { path: "/api/v1/status" }))?.version);
     case "beszel":
       return str((await apiRequest<{ v?: unknown } | null>(service, { path: "/api/beszel/info" }))?.v);
+    case "amule":
+      // Versión de aMule según Mularr (la de su API de qBittorrent es fija).
+      return str((await apiRequest<{ version?: unknown } | null>(service, { path: "/api/amule/info" }))?.version);
     case "plex":
       return str((await apiRequest<{ MediaContainer?: { version?: unknown } } | null>(service, { path: "/" }))?.MediaContainer?.version);
   }

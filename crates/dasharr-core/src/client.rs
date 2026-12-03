@@ -15,6 +15,8 @@ const REMOTE_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 /// El token de sesión de Beszel dura días; se pide otro cada hora para no usar nunca uno caducado.
 const BESZEL_SESSION_TTL: Duration = Duration::from_secs(3600);
+/// Mularr sirve la API de qBittorrent (`/api/v2/…`) bajo este prefijo; el resto de su API (`/api/amule/…`) va sin él.
+const MULARR_QBIT_PREFIX: &str = "/api/as-qbittorrent";
 
 #[derive(Debug, Clone)]
 struct Resolved {
@@ -127,8 +129,22 @@ impl ServiceClient {
         }
     }
 
+    /// qBittorrent y aMule (Mularr, que imita su API): mismo inicio de sesión por cookie y misma cabecera de API key.
+    fn is_qbit_like(&self) -> bool {
+        matches!(self.kind, ServiceKind::Qbittorrent | ServiceKind::Amule)
+    }
+
+    /// Ruta real en el servicio: en Mularr, la API de qBittorrent cuelga de `/api/as-qbittorrent`.
+    fn service_path<'a>(&self, path: &'a str) -> std::borrow::Cow<'a, str> {
+        if self.kind == ServiceKind::Amule && (path == "/api/v2" || path.starts_with("/api/v2/")) {
+            std::borrow::Cow::Owned(format!("{MULARR_QBIT_PREFIX}{path}"))
+        } else {
+            std::borrow::Cow::Borrowed(path)
+        }
+    }
+
     fn qbit_api_key(&self) -> Option<&str> {
-        self.secrets.api_key.as_deref().filter(|k| self.kind == ServiceKind::Qbittorrent && !k.is_empty())
+        self.secrets.api_key.as_deref().filter(|k| self.is_qbit_like() && !k.is_empty())
     }
 
     /// API key de Beszel (0.21+, token estático); sin ella se inicia sesión con correo y contraseña.
@@ -139,7 +155,7 @@ impl ServiceClient {
     /// qBittorrent 5.2+ y Beszel aceptan una API key sin sesión; si no la hay, se inicia sesión con usuario y contraseña.
     fn uses_login(&self) -> bool {
         let no_key = match self.kind {
-            ServiceKind::Qbittorrent => self.qbit_api_key().is_none(),
+            ServiceKind::Qbittorrent | ServiceKind::Amule => self.qbit_api_key().is_none(),
             ServiceKind::Beszel => self.beszel_api_key().is_none(),
             _ => return false,
         };
@@ -180,7 +196,7 @@ impl ServiceClient {
     }
 
     async fn qbit_login(&self, base: &str) -> Result<String, ApiError> {
-        let url = join_url(base, "/api/v2/auth/login")?;
+        let url = join_url(base, &self.service_path("/api/v2/auth/login"))?;
         let form = [
             ("username", self.secrets.username.clone().unwrap_or_default()),
             ("password", self.secrets.password.clone().unwrap_or_default()),
@@ -211,7 +227,7 @@ impl ServiceClient {
     }
 
     async fn send_once(&self, base: &str, req: &ApiRequest, sid: Option<&str>) -> Result<reqwest::Response, ApiError> {
-        let mut url = join_url(base, &req.path)?;
+        let mut url = join_url(base, &self.service_path(&req.path))?;
         let method = Method::from_bytes(req.method.to_uppercase().as_bytes()).unwrap_or(Method::GET);
         // Seerr valida la consulta con express-openapi-validator, que rechaza el «+» de los espacios
         // («must be url encoded»): se codifican como %20.
@@ -235,7 +251,7 @@ impl ServiceClient {
             },
             ServiceKind::Plex => crate::plex::identify(b, self.secrets.client_id.as_deref())
                 .header("X-Plex-Token", self.secrets.api_key.clone().unwrap_or_default()),
-            ServiceKind::Qbittorrent => {
+            ServiceKind::Qbittorrent | ServiceKind::Amule => {
                 let b = b.header(header::REFERER, base);
                 match (self.qbit_api_key(), sid) {
                     (Some(key), _) => b.header("X-API-Key", key),
@@ -284,6 +300,8 @@ impl ServiceClient {
         };
         let expired = match self.kind {
             ServiceKind::Beszel => res.status() == StatusCode::UNAUTHORIZED,
+            // Mularr responde 403 en su API de qBittorrent y 401 en la suya propia (`/api/amule/…`).
+            ServiceKind::Amule => matches!(res.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN),
             _ => res.status() == StatusCode::FORBIDDEN,
         };
         if expired && self.uses_login() {
@@ -442,6 +460,8 @@ impl ServiceClient {
             }
             // Pide sesión: comprueba las credenciales.
             ServiceKind::Beszel => ("/api/beszel/info", "/v"),
+            // Versión de aMule (la de `/api/v2/app/version` es fija, «v4.3.3»). Pide sesión si Mularr tiene AUTH activado.
+            ServiceKind::Amule => ("/api/amule/info", "/version"),
         };
         let body = self.request(ApiRequest::get(path)).await?.body;
         let v = if pointer.is_empty() { Some(&body) } else { body.pointer(pointer) };
