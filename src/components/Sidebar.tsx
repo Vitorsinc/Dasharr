@@ -21,6 +21,7 @@ import {
   Plug,
   Radar,
   Search,
+  Server,
   Settings,
   Tv,
   X,
@@ -43,6 +44,8 @@ import bazarrLogo from "@/assets/services/bazarr.svg";
 import qbittorrentLogo from "@/assets/services/qbittorrent.svg";
 import plexLogo from "@/assets/services/plex.svg";
 import seerrLogo from "@/assets/services/seerr.svg";
+import beszelLogo from "@/assets/services/beszel.svg";
+import amuleLogo from "@/assets/services/amule.svg";
 import appIcon from "@/assets/dasharr-icon.png";
 
 interface NavItem {
@@ -88,6 +91,12 @@ const groups: { service: ServiceKind; logo: string; items: NavItem[] }[] = [
       { to: "/duplicados", label: t.nav.duplicates, icon: CopyMinus },
     ],
   },
+  // aMule (Mularr): la misma página de Descargas, con lo que su API imita de qBittorrent.
+  {
+    service: "amule",
+    logo: amuleLogo,
+    items: [{ to: "/amule", label: t.nav.downloads, icon: Download, ariaLabel: `${t.nav.downloads} · ${t.services.amule}` }],
+  },
   {
     service: "prowlarr",
     logo: prowlarrLogo,
@@ -121,6 +130,11 @@ const groups: { service: ServiceKind; logo: string; items: NavItem[] }[] = [
       { to: "/solicitudes", label: t.nav.requests, icon: Inbox },
       { to: "/descubrir", label: t.nav.discover, icon: Compass },
     ],
+  },
+  {
+    service: "beszel",
+    logo: beszelLogo,
+    items: [{ to: "/servidor", label: t.nav.server, icon: Server, ariaLabel: `${t.nav.server} · ${t.services.beszel}` }],
   },
 ];
 

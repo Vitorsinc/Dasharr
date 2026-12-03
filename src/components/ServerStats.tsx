@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, Cpu, HardDrive, MemoryStick, Server, Thermometer } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowDown, ArrowUp, ChevronRight, Cpu, HardDrive, MemoryStick, Server, Thermometer } from "lucide-react";
 import { t } from "@/i18n/es";
 import { cn } from "@/lib/cn";
 import { formatAge, formatBytes, formatDuration, formatSpeed } from "@/lib/format";
@@ -140,6 +141,14 @@ function SystemCard({ sys }: { sys: ServerSystem }) {
             {t.server.uptime} <span className="font-medium text-fg">{formatDuration(sys.uptime)}</span>
           </div>
         )}
+        <Link
+          to={`/servidor?equipo=${encodeURIComponent(sys.id)}`}
+          aria-label={t.serverDetail.openFor(sys.name)}
+          className="flex items-center gap-0.5 text-xs font-medium text-accent hover:underline"
+        >
+          {t.serverDetail.open}
+          <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+        </Link>
       </header>
 
       {!live ? (
