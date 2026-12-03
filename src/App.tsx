@@ -24,6 +24,7 @@ import IndexersPage from "@/pages/Indexers";
 import ActivityPage from "@/pages/Activity";
 import RequestsPage from "@/pages/Requests";
 import DiscoverPage from "@/pages/Discover";
+import ServerPage from "@/pages/Server";
 import { manageTabs } from "@/pages/Manage";
 import { SERVICES_SETTINGS_PATH, serviceSettingsPath } from "@/lib/settingsPaths";
 
@@ -47,6 +48,7 @@ export const routes: RouteObject[] = [
           { path: "/series", element: <SeriesPage key="series" kind="series" /> },
           { path: "/anime", element: <SeriesPage key="anime" kind="anime" /> },
           { path: "/descargas", element: <DownloadsPage /> },
+          { path: "/amule", element: <DownloadsPage key="amule" service="amule" /> },
           { path: "/duplicados", element: <DuplicatesPage /> },
           { path: "/buscar", element: <SearchPage /> },
           { path: "/subtitulos", element: <SubtitlesPage /> },
@@ -57,6 +59,7 @@ export const routes: RouteObject[] = [
           { path: "/trackers", element: <TrackersPage /> },
           { path: "/solicitudes/:tab?", element: <RequestsPage /> },
           { path: "/descubrir", element: <DiscoverPage /> },
+          { path: "/servidor/:tab?", element: <ServerPage /> },
           { path: "/indexadores/:tab?", element: <IndexersPage /> },
           { path: "/actividad/radarr/:tab?", element: <ActivityPage key="radarr" service="radarr" /> },
           { path: "/actividad/sonarr/:tab?", element: <ActivityPage key="sonarr" service="sonarr" /> },

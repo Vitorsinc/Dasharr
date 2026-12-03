@@ -3,7 +3,7 @@ import { toast } from "@/lib/toast";
 import { Dialog } from "@/components/Dialog";
 import { Spinner } from "@/components/ui";
 import { t } from "@/i18n/es";
-import { qbit } from "@/api/qbit";
+import { qbit, type QbitClient } from "@/api/qbit";
 import { errorMessage } from "@/lib/errors";
 
 function readBase64(file: File): Promise<string> {
@@ -20,12 +20,16 @@ export function AddTorrentDialog({
   onOpenChange,
   categories,
   onAdded,
+  client = qbit,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   categories: string[];
   onAdded: () => void;
+  /** qBittorrent por defecto; con aMule, enlaces ed2k y sin archivo .torrent. */
+  client?: QbitClient;
 }) {
+  const isAmule = client.service === "amule";
   const [urls, setUrls] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [category, setCategory] = useState("");
@@ -38,41 +42,44 @@ export function AddTorrentDialog({
         .split("\n")
         .map((u) => u.trim())
         .filter(Boolean);
-      if (list.length) await qbit.addUrls(list, category || undefined);
-      if (file) await qbit.addFile({ field: "torrents", filename: file.name, base64: await readBase64(file) }, category || undefined);
-      toast.success(t.downloads.added);
+      if (list.length) await client.addUrls(list, category || undefined);
+      if (file && client.caps.torrentFiles)
+        await client.addFile({ field: "torrents", filename: file.name, base64: await readBase64(file) }, category || undefined);
+      toast.success(isAmule ? t.downloads.amule.added : t.downloads.added);
       setUrls("");
       setFile(null);
       onAdded();
       onOpenChange(false);
     } catch (e) {
-      toast.error(errorMessage(e));
+      toast.error(errorMessage(e, client.service));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={t.downloads.addTitle}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={isAmule ? t.downloads.amule.addTitle : t.downloads.addTitle}>
       <div className="flex flex-col gap-4">
         <label>
-          <span className="label">{t.downloads.urls}</span>
+          <span className="label">{isAmule ? t.downloads.amule.urls : t.downloads.urls}</span>
           <textarea
             className="input min-h-24 font-mono text-xs"
             value={urls}
             onChange={(e) => setUrls(e.target.value)}
-            placeholder="magnet:?xt=urn:btih:…"
+            placeholder={isAmule ? "ed2k://|file|…|/" : "magnet:?xt=urn:btih:…"}
           />
         </label>
-        <label>
-          <span className="label">{t.downloads.file}</span>
-          <input
-            type="file"
-            accept=".torrent,application/x-bittorrent"
-            className="text-sm"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
-        </label>
+        {client.caps.torrentFiles && (
+          <label>
+            <span className="label">{t.downloads.file}</span>
+            <input
+              type="file"
+              accept=".torrent,application/x-bittorrent"
+              className="text-sm"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+        )}
         <label>
           <span className="label">{t.downloads.category}</span>
           <select className="input" value={category} onChange={(e) => setCategory(e.target.value)}>

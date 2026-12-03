@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { ProgressBar } from "@/components/ui";
 import { t } from "@/i18n/es";
-import { torrentGroup, type Torrent } from "@/api/qbit";
+import { parseTags, torrentGroup, type Torrent } from "@/api/qbit";
 import { formatBytes, formatDateTime, formatEta, formatPercent, formatSpeed, trackerHost } from "@/lib/format";
 
 /** Columnas opcionales de la tabla de Descargas (el nombre siempre se ve). */
@@ -15,6 +15,7 @@ export const DOWNLOAD_COLUMNS = [
   "uploaded",
   "peers",
   "category",
+  "tags",
   "tracker",
   "added",
   "completed",
@@ -62,6 +63,19 @@ interface ColumnDef {
 }
 
 const muted = "tabular-nums text-muted";
+
+/** Etiquetas de un torrent como fichas pequeñas (en la tabla, una sola línea con el resto recortado). */
+export function TagChips({ tags, wrap }: { tags: string[]; wrap?: boolean }) {
+  return (
+    <span className={wrap ? "flex flex-wrap gap-1" : "flex gap-1 overflow-hidden"} title={tags.join(", ")}>
+      {tags.map((tag) => (
+        <span key={tag} className="chip shrink-0 bg-surface-2 text-muted">
+          {tag}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export const columnDefs: Record<DownloadColumn, ColumnDef> = {
   size: {
@@ -145,6 +159,17 @@ export const columnDefs: Record<DownloadColumn, ColumnDef> = {
     firstDir: "asc",
     cell: (tr) => tr.category || "—",
     className: "truncate text-muted",
+  },
+  tags: {
+    label: t.downloads.tags,
+    width: "w-36",
+    value: (tr) => text(parseTags(tr.tags).join(", ")),
+    firstDir: "asc",
+    cell: (tr) => {
+      const tags = parseTags(tr.tags);
+      return tags.length ? <TagChips tags={tags} /> : "—";
+    },
+    className: "text-muted",
   },
   tracker: {
     label: t.torrent.tracker,

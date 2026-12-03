@@ -1,4 +1,4 @@
-import { AddRejectedError, detectCompleted, planRemoval, qbit, sharedContent, torrentGroup, type Torrent } from "./qbit";
+import { AddRejectedError, detectCompleted, parseTags, planRemoval, qbit, sharedContent, torrentGroup, type Torrent } from "./qbit";
 import { mockBackend } from "@/test/utils";
 
 const tor = (hash: string, progress: number, state = "downloading") => ({ hash, progress, state }) as Torrent;
@@ -106,5 +106,75 @@ test("removeWithFiles quita sin archivos los que comparten con otro", async () =
       ["hashes", "c"],
       ["deleteFiles", "true"],
     ]),
+  ]);
+});
+
+function recorder(replies: Record<string, unknown> = {}) {
+  const calls: { method?: string; path: string; form: Record<string, string> }[] = [];
+  mockBackend({
+    api: {
+      qbittorrent: (req) => {
+        calls.push({ method: req.method, path: req.path, form: req.body?.value ? Object.fromEntries(req.body.value) : {} });
+        return req.path in replies ? replies[req.path] : null;
+      },
+    },
+  });
+  return calls;
+}
+
+test("mover, renombrar y etiquetas mandan los campos de qBittorrent", async () => {
+  const calls = recorder();
+  await qbit.setLocation(["a", "b"], "/data/pelis");
+  await qbit.rename("a", "Nuevo nombre");
+  await qbit.addTags(["a", "b"], ["4k", "anime"]);
+  await qbit.removeTags(["a"], ["4k"]);
+  expect(calls).toEqual([
+    { method: "POST", path: "/api/v2/torrents/setLocation", form: { hashes: "a|b", location: "/data/pelis" } },
+    { method: "POST", path: "/api/v2/torrents/rename", form: { hash: "a", name: "Nuevo nombre" } },
+    { method: "POST", path: "/api/v2/torrents/addTags", form: { hashes: "a|b", tags: "4k,anime" } },
+    { method: "POST", path: "/api/v2/torrents/removeTags", form: { hashes: "a", tags: "4k" } },
+  ]);
+});
+
+test("removeTags sin etiquetas no llama a qBittorrent (una lista vacía las quitaría todas)", async () => {
+  const calls = recorder();
+  await qbit.removeTags(["a"], []);
+  expect(calls).toEqual([]);
+});
+
+test("getTags devuelve la lista y tolera respuestas raras", async () => {
+  let reply: unknown = ["4k", "anime"];
+  mockBackend({ api: { qbittorrent: () => reply } });
+  await expect(qbit.getTags()).resolves.toEqual(["4k", "anime"]);
+  reply = "Ok.";
+  await expect(qbit.getTags()).resolves.toEqual([]);
+});
+
+test("parseTags separa por comas y quita huecos", () => {
+  expect(parseTags("4k, anime ,,")).toEqual(["4k", "anime"]);
+  expect(parseTags("")).toEqual([]);
+  expect(parseTags(undefined)).toEqual([]);
+});
+
+test("setShareLimits manda siempre los tres límites (-2 = global para lo que no se toca)", async () => {
+  const calls = recorder();
+  await qbit.setShareLimits(["a", "b"], { ratioLimit: 2.5 });
+  await qbit.setShareLimits(["a"], { ratioLimit: -1, seedingTimeLimit: 120, inactiveSeedingTimeLimit: 30 });
+  expect(calls.map((c) => c.form)).toEqual([
+    { hashes: "a|b", ratioLimit: "2.5", seedingTimeLimit: "-2", inactiveSeedingTimeLimit: "-2" },
+    { hashes: "a", ratioLimit: "-1", seedingTimeLimit: "120", inactiveSeedingTimeLimit: "30" },
+  ]);
+  expect(calls[0].path).toBe("/api/v2/torrents/setShareLimits");
+});
+
+test("límites globales: lee el número en texto plano y lo guarda en bytes/s", async () => {
+  const calls = recorder({ "/api/v2/transfer/downloadLimit": "2097152\n", "/api/v2/transfer/uploadLimit": 0 });
+  await expect(qbit.getGlobalLimits()).resolves.toEqual({ dl: 2097152, up: 0 });
+  calls.length = 0;
+  await qbit.setGlobalDownloadLimit(1048576);
+  await qbit.setGlobalUploadLimit(0);
+  expect(calls).toEqual([
+    { method: "POST", path: "/api/v2/transfer/setDownloadLimit", form: { limit: "1048576" } },
+    { method: "POST", path: "/api/v2/transfer/setUploadLimit", form: { limit: "0" } },
   ]);
 });

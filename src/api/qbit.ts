@@ -37,6 +37,32 @@ export interface Torrent {
   /** Límites de velocidad en bytes/s; 0 o -1 = sin límite. */
   dl_limit?: number;
   up_limit?: number;
+  /** Etiquetas separadas por comas ("" si no tiene). */
+  tags?: string;
+  /** Límites propios del torrent (no los efectivos): -2 = usa el global, -1 = sin límite. Ratio y minutos. */
+  ratio_limit?: number;
+  seeding_time_limit?: number;
+  inactive_seeding_time_limit?: number;
+}
+
+/** Las etiquetas de un torrent como lista. */
+export function parseTags(tags?: string | null): string[] {
+  return (tags ?? "")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** Límite de siembra de qBittorrent: -2 = el global, -1 = sin límite, 0 o más = ese valor (ratio, o minutos). */
+export const SHARE_GLOBAL = -2;
+export const SHARE_NONE = -1;
+
+export interface ShareLimits {
+  ratioLimit: number;
+  /** Minutos. */
+  seedingTimeLimit: number;
+  /** Minutos sin subir nada (qBittorrent 4.6+). */
+  inactiveSeedingTimeLimit: number;
 }
 
 export interface TorrentProperties {
@@ -96,6 +122,8 @@ export interface ServerState {
   use_alt_speed_limits?: boolean;
   dl_info_speed?: number;
   up_info_speed?: number;
+  /** Solo aMule: conexión a eD2k y Kad. */
+  amule?: AmuleNetwork;
 }
 
 export type TorrentGroup = "downloading" | "seeding" | "paused" | "completed" | "error";
@@ -202,16 +230,125 @@ export function planRemoval(hashes: string[], torrents: Torrent[]): RemovalPlan 
 }
 
 const join = (hashes: string[]) => hashes.join("|");
-const post = (path: string, form: Record<string, string>) => apiRequest<unknown>("qbittorrent", { method: "POST", path, form });
 
-/** qBittorrent 5 renombró pause/resume a stop/start: se prueba el nombre nuevo y se recurre al antiguo si da 404. */
-async function postWithFallback(path: string, legacy: string, form: Record<string, string>) {
+/**
+ * Servicios que hablan la API de qBittorrent: qBittorrent y aMule a través de Mularr, que la imita (el núcleo de Rust
+ * añade su prefijo `/api/as-qbittorrent`, así que aquí las rutas son las de qBittorrent).
+ */
+export type QbitService = "qbittorrent" | "amule";
+
+/** Lo que admite cada servicio; la página de Descargas oculta lo que no. */
+export interface QbitCaps {
+  /** Pausar, reanudar, forzar inicio y recomprobar. */
+  control: boolean;
+  tags: boolean;
+  location: boolean;
+  rename: boolean;
+  /** Límites de velocidad por torrent, globales y el alternativo. */
+  speedLimits: boolean;
+  shareLimits: boolean;
+  trackers: boolean;
+  peers: boolean;
+  /** Elegir qué archivos bajar. */
+  filePriority: boolean;
+  /** Subir un archivo .torrent. */
+  torrentFiles: boolean;
+  /** Dejar un torrent sin categoría. */
+  clearCategory: boolean;
+  /** Borrar sin tocar los archivos. */
+  keepFiles: boolean;
+}
+
+const QBIT_CAPS: QbitCaps = {
+  control: true,
+  tags: true,
+  location: true,
+  rename: true,
+  speedLimits: true,
+  shareLimits: true,
+  trackers: true,
+  peers: true,
+  filePriority: true,
+  torrentFiles: true,
+  clearCategory: true,
+  keepFiles: true,
+};
+
+/**
+ * Mularr implementa de la API de qBittorrent solo lo que usan Sonarr y Radarr: torrents/info, files, properties,
+ * categories, createCategory, setCategory (sin poder vaciarla), setShareLimits, add (solo `urls`, sin archivo) y
+ * delete (cancela la descarga; si ya terminó, borra además el archivo). Sin pausa, etiquetas, límites ni trackers.
+ */
+const AMULE_CAPS: QbitCaps = {
+  control: false,
+  tags: false,
+  location: false,
+  rename: false,
+  speedLimits: false,
+  shareLimits: false,
+  trackers: false,
+  peers: false,
+  filePriority: false,
+  torrentFiles: false,
+  clearCategory: false,
+  keepFiles: false,
+};
+
+/** Estado de la red de aMule según Mularr (`/api/amule/status`). */
+export interface AmuleNetwork {
+  ed2k: boolean;
+  kad: boolean;
+  kadFirewalled: boolean;
+  highId: boolean;
+  server?: string;
+}
+
+const ED2K_FILE = /^ed2k:\/\/\|file\|[^|]+\|\d+\|([a-fA-F0-9]{32})\|/;
+
+/** Enlace de un magnet de Mularr (`dn` = el enlace ed2k), o null si no lo es. */
+function ed2kFromMagnet(magnet: string): string | null {
+  if (!magnet.startsWith("magnet:?")) return null;
+  const dn = new URLSearchParams(magnet.slice("magnet:?".length)).get("dn");
+  if (!dn) return null;
   try {
-    return await post(path, form);
-  } catch (e) {
-    if (isApiError(e) && e.kind === "Http" && e.status === 404) return post(legacy, form);
-    throw e;
+    const link = decodeURIComponent(dn);
+    return ED2K_FILE.test(link) ? link : null;
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Mularr solo acepta en torrents/add magnets cuyo `dn` es un enlace ed2k (los que da su indexador Torznab); un
+ * `ed2k://` suelto lo descarta en silencio y responde «Ok.». Los enlaces ed2k se envuelven en ese magnet. Mularr
+ * descodifica `dn` dos veces, así que va codificado dos veces para que el enlace llegue a aMule tal cual se pegó.
+ * Devuelve los magnets y las líneas que no son ni lo uno ni lo otro.
+ */
+export function toMularrUrls(lines: string[]): { urls: string[]; invalid: string[] } {
+  const urls: string[] = [];
+  const invalid: string[] = [];
+  for (const line of lines) {
+    const hash = ED2K_FILE.exec(line)?.[1];
+    if (hash) urls.push(`magnet:?xt=urn:btih:${hash.toLowerCase()}00000000&dn=${encodeURIComponent(encodeURIComponent(line))}`);
+    else if (ed2kFromMagnet(line)) urls.push(line);
+    else invalid.push(line);
+  }
+  return { urls, invalid };
+}
+
+/** Normaliza una entrada de torrents/info de Mularr: le faltan campos y algunos tienen otro nombre. */
+function fromMularr(raw: Torrent & { num_leechers?: number }): Torrent {
+  return {
+    ...raw,
+    category: raw.category ?? "",
+    upspeed: raw.upspeed ?? 0,
+    num_seeds: raw.num_seeds ?? 0,
+    num_leechs: raw.num_leechs ?? raw.num_leechers ?? 0,
+    ratio: raw.ratio ?? 0,
+    amount_left: raw.amount_left ?? Math.max(0, Math.round(raw.size * (1 - raw.progress))),
+    completion_on: raw.completion_on ?? 0,
+    tags: "",
+  };
 }
 
 /** Error cuando qBittorrent rechaza todos los torrents de un `torrents/add`. */
@@ -240,67 +377,173 @@ async function checkAdded(call: Promise<unknown>) {
   return res;
 }
 
-export const qbit = {
-  getTorrents: () => apiRequest<Torrent[]>("qbittorrent", { path: "/api/v2/torrents/info", query: { sort: "added_on", reverse: true } }),
-  getServerState: async () =>
-    (await apiRequest<{ server_state?: ServerState }>("qbittorrent", { path: "/api/v2/sync/maindata", query: { rid: 0 } })).server_state ??
-    {},
-  getCategories: async () => Object.keys(await apiRequest<Record<string, unknown>>("qbittorrent", { path: "/api/v2/torrents/categories" })),
-  pause: (hashes: string[]) => postWithFallback("/api/v2/torrents/stop", "/api/v2/torrents/pause", { hashes: join(hashes) }),
-  resume: (hashes: string[]) => postWithFallback("/api/v2/torrents/start", "/api/v2/torrents/resume", { hashes: join(hashes) }),
-  forceStart: (hashes: string[]) => post("/api/v2/torrents/setForceStart", { hashes: join(hashes), value: "true" }),
-  recheck: (hashes: string[]) => post("/api/v2/torrents/recheck", { hashes: join(hashes) }),
-  remove: (hashes: string[], deleteFiles: boolean) =>
-    post("/api/v2/torrents/delete", { hashes: join(hashes), deleteFiles: String(deleteFiles) }),
-  /**
-   * Borra torrents con sus archivos, salvo los que comparten archivos con otro torrent que se queda
-   * (cross-seed): de esos solo se quita el torrent, para no dejar al otro sin datos. Mira la lista
-   * de qBittorrent en el momento de borrar.
-   */
-  removeWithFiles: async (hashes: string[]): Promise<RemovalPlan> => {
-    const plan = planRemoval(hashes, await qbit.getTorrents());
-    if (plan.keepFiles.length) await qbit.remove(plan.keepFiles, false);
-    if (plan.withFiles.length) await qbit.remove(plan.withFiles, true);
-    return plan;
-  },
-  getProperties: (hash: string) => apiRequest<TorrentProperties>("qbittorrent", { path: "/api/v2/torrents/properties", query: { hash } }),
-  getFiles: (hash: string) => apiRequest<TorrentFile[]>("qbittorrent", { path: "/api/v2/torrents/files", query: { hash } }),
-  setFilePriority: (hash: string, indexes: number[], priority: number) =>
-    post("/api/v2/torrents/filePrio", { hash, id: indexes.join("|"), priority: String(priority) }),
-  getTrackers: (hash: string) => apiRequest<TorrentTracker[]>("qbittorrent", { path: "/api/v2/torrents/trackers", query: { hash } }),
-  getPeers: async (hash: string) =>
-    Object.values(
-      (
-        await apiRequest<{ peers?: Record<string, TorrentPeer> }>("qbittorrent", {
-          path: "/api/v2/sync/torrentPeers",
-          query: { hash, rid: 0 },
-        })
-      ).peers ?? {},
-    ),
-  /** Categoría vacía = quitarla. */
-  setCategory: (hashes: string[], category: string) => post("/api/v2/torrents/setCategory", { hashes: join(hashes), category }),
-  /** Límites en bytes/s; 0 = sin límite. */
-  setDownloadLimit: (hashes: string[], limit: number) =>
-    post("/api/v2/torrents/setDownloadLimit", { hashes: join(hashes), limit: String(limit) }),
-  setUploadLimit: (hashes: string[], limit: number) =>
-    post("/api/v2/torrents/setUploadLimit", { hashes: join(hashes), limit: String(limit) }),
-  toggleAltSpeed: () => post("/api/v2/transfer/toggleSpeedLimitsMode", {}),
-  addUrls: (urls: string[], category?: string) =>
-    checkAdded(
-      apiRequest<unknown>("qbittorrent", {
-        method: "POST",
-        path: "/api/v2/torrents/add",
-        multipart: true,
-        form: { urls: urls.join("\n"), ...(category ? { category } : {}) },
+/** Cliente de la API de qBittorrent para un servicio concreto (`qbit` es el de qBittorrent). */
+export function createQbit(service: QbitService) {
+  const amule = service === "amule";
+  const post = (path: string, form: Record<string, string>) => apiRequest<unknown>(service, { method: "POST", path, form });
+
+  /** qBittorrent 5 renombró pause/resume a stop/start: se prueba el nombre nuevo y se recurre al antiguo si da 404. */
+  async function postWithFallback(path: string, legacy: string, form: Record<string, string>) {
+    try {
+      return await post(path, form);
+    } catch (e) {
+      if (isApiError(e) && e.kind === "Http" && e.status === 404) return post(legacy, form);
+      throw e;
+    }
+  }
+
+  const client = {
+    service,
+    caps: amule ? AMULE_CAPS : QBIT_CAPS,
+    getTorrents: async () => {
+      const list = await apiRequest<Torrent[]>(service, { path: "/api/v2/torrents/info", query: { sort: "added_on", reverse: true } });
+      return amule ? (list ?? []).map(fromMularr) : list;
+    },
+    getServerState: async (): Promise<ServerState> => {
+      // Mularr no tiene sync/maindata: las velocidades totales y la red salen de su propia API.
+      if (amule) return amuleState();
+      return (
+        (await apiRequest<{ server_state?: ServerState }>(service, { path: "/api/v2/sync/maindata", query: { rid: 0 } })).server_state ?? {}
+      );
+    },
+    getCategories: async () => Object.keys(await apiRequest<Record<string, unknown>>(service, { path: "/api/v2/torrents/categories" })),
+    pause: (hashes: string[]) => postWithFallback("/api/v2/torrents/stop", "/api/v2/torrents/pause", { hashes: join(hashes) }),
+    resume: (hashes: string[]) => postWithFallback("/api/v2/torrents/start", "/api/v2/torrents/resume", { hashes: join(hashes) }),
+    forceStart: (hashes: string[]) => post("/api/v2/torrents/setForceStart", { hashes: join(hashes), value: "true" }),
+    recheck: (hashes: string[]) => post("/api/v2/torrents/recheck", { hashes: join(hashes) }),
+    remove: (hashes: string[], deleteFiles: boolean) =>
+      post("/api/v2/torrents/delete", { hashes: join(hashes), deleteFiles: String(deleteFiles) }),
+    /**
+     * Borra torrents con sus archivos, salvo los que comparten archivos con otro torrent que se queda
+     * (cross-seed): de esos solo se quita el torrent, para no dejar al otro sin datos. Mira la lista
+     * de qBittorrent en el momento de borrar.
+     */
+    removeWithFiles: async (hashes: string[]): Promise<RemovalPlan> => {
+      const plan = planRemoval(hashes, await client.getTorrents());
+      if (plan.keepFiles.length) await client.remove(plan.keepFiles, false);
+      if (plan.withFiles.length) await client.remove(plan.withFiles, true);
+      return plan;
+    },
+    getProperties: (hash: string) => apiRequest<TorrentProperties>(service, { path: "/api/v2/torrents/properties", query: { hash } }),
+    getFiles: (hash: string) => apiRequest<TorrentFile[]>(service, { path: "/api/v2/torrents/files", query: { hash } }),
+    setFilePriority: (hash: string, indexes: number[], priority: number) =>
+      post("/api/v2/torrents/filePrio", { hash, id: indexes.join("|"), priority: String(priority) }),
+    getTrackers: (hash: string) => apiRequest<TorrentTracker[]>(service, { path: "/api/v2/torrents/trackers", query: { hash } }),
+    getPeers: async (hash: string) =>
+      Object.values(
+        (
+          await apiRequest<{ peers?: Record<string, TorrentPeer> }>(service, {
+            path: "/api/v2/sync/torrentPeers",
+            query: { hash, rid: 0 },
+          })
+        ).peers ?? {},
+      ),
+    /** Categoría vacía = quitarla. */
+    setCategory: (hashes: string[], category: string) => post("/api/v2/torrents/setCategory", { hashes: join(hashes), category }),
+    /** Límites en bytes/s; 0 = sin límite. */
+    setDownloadLimit: (hashes: string[], limit: number) =>
+      post("/api/v2/torrents/setDownloadLimit", { hashes: join(hashes), limit: String(limit) }),
+    setUploadLimit: (hashes: string[], limit: number) =>
+      post("/api/v2/torrents/setUploadLimit", { hashes: join(hashes), limit: String(limit) }),
+    /** Etiquetas que existen en qBittorrent. */
+    getTags: async () => {
+      const tags = await apiRequest<unknown>(service, { path: "/api/v2/torrents/tags" });
+      return Array.isArray(tags) ? tags.filter((x): x is string => typeof x === "string") : [];
+    },
+    /** Mueve los archivos a otra carpeta (la ruta es la que ve qBittorrent, no la de este PC). */
+    setLocation: (hashes: string[], location: string) => post("/api/v2/torrents/setLocation", { hashes: join(hashes), location }),
+    rename: (hash: string, name: string) => post("/api/v2/torrents/rename", { hash, name }),
+    /** Crea las etiquetas que no existan. */
+    addTags: (hashes: string[], tags: string[]) => post("/api/v2/torrents/addTags", { hashes: join(hashes), tags: tags.join(",") }),
+    /** Sin etiquetas no hace nada: qBittorrent interpreta una lista vacía como «quitarlas todas». */
+    removeTags: async (hashes: string[], tags: string[]) => {
+      if (!tags.length) return null;
+      return post("/api/v2/torrents/removeTags", { hashes: join(hashes), tags: tags.join(",") });
+    },
+    /** Las tres claves son obligatorias desde qBittorrent 4.6: lo que no se cambia se manda como -2 (global) o su valor actual. */
+    setShareLimits: (hashes: string[], limits: Partial<ShareLimits>) =>
+      post("/api/v2/torrents/setShareLimits", {
+        hashes: join(hashes),
+        ratioLimit: String(limits.ratioLimit ?? SHARE_GLOBAL),
+        seedingTimeLimit: String(limits.seedingTimeLimit ?? SHARE_GLOBAL),
+        inactiveSeedingTimeLimit: String(limits.inactiveSeedingTimeLimit ?? SHARE_GLOBAL),
       }),
-    ),
-  addFile: (file: FilePart, category?: string) =>
-    checkAdded(
-      apiRequest<unknown>("qbittorrent", {
-        method: "POST",
-        path: "/api/v2/torrents/add",
-        form: category ? { category } : {},
-        files: [{ ...file, field: "torrents" }],
-      }),
-    ),
-};
+    /** Límites globales de bajada y subida en bytes/s (0 = sin límite). Responden con el número en texto plano. */
+    getGlobalLimits: async () => {
+      const num = (v: unknown) => Math.max(0, Math.round(Number(typeof v === "string" ? v.trim() : v) || 0));
+      const [dl, up] = await Promise.all([
+        apiRequest<unknown>(service, { path: "/api/v2/transfer/downloadLimit" }),
+        apiRequest<unknown>(service, { path: "/api/v2/transfer/uploadLimit" }),
+      ]);
+      return { dl: num(dl), up: num(up) };
+    },
+    setGlobalDownloadLimit: (limit: number) => post("/api/v2/transfer/setDownloadLimit", { limit: String(limit) }),
+    setGlobalUploadLimit: (limit: number) => post("/api/v2/transfer/setUploadLimit", { limit: String(limit) }),
+    toggleAltSpeed: () => post("/api/v2/transfer/toggleSpeedLimitsMode", {}),
+    addUrls: (urls: string[], category?: string) => {
+      if (amule) {
+        const { urls: links, invalid } = toMularrUrls(urls);
+        if (invalid.length) return Promise.reject(new AddRejectedError(t.downloads.amule.invalidLinks(invalid)));
+        // Mularr no lee multipart (Express sin multer): formulario normal.
+        return checkAdded(post("/api/v2/torrents/add", { urls: links.join("\n"), ...(category ? { category } : {}) }));
+      }
+      return checkAdded(
+        apiRequest<unknown>(service, {
+          method: "POST",
+          path: "/api/v2/torrents/add",
+          multipart: true,
+          form: { urls: urls.join("\n"), ...(category ? { category } : {}) },
+        }),
+      );
+    },
+    addFile: (file: FilePart, category?: string) =>
+      checkAdded(
+        apiRequest<unknown>(service, {
+          method: "POST",
+          path: "/api/v2/torrents/add",
+          form: category ? { category } : {},
+          files: [{ ...file, field: "torrents" }],
+        }),
+      ),
+  };
+
+  /** Velocidades y red de aMule. Si Mularr no responde a esto (versiones antiguas), la página sigue sin ellas. */
+  async function amuleState(): Promise<ServerState> {
+    try {
+      const s = await apiRequest<AmuleStatus | null>(service, { path: "/api/amule/status" });
+      if (!s || typeof s !== "object") return {};
+      const c = s.connectionState ?? {};
+      return {
+        dl_info_speed: Number(s.downloadSpeed) || 0,
+        up_info_speed: Number(s.uploadSpeed) || 0,
+        amule: {
+          ed2k: !!c.ed2kConnected,
+          kad: !!c.kadConnected,
+          kadFirewalled: !!c.kadFirewalled,
+          highId: !!s.isHighID,
+          server: s.connectedServer?.name || undefined,
+        },
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  return client;
+}
+
+interface AmuleStatus {
+  downloadSpeed?: number;
+  uploadSpeed?: number;
+  isHighID?: boolean;
+  connectedServer?: { name?: string } | null;
+  connectionState?: { ed2kConnected?: boolean; kadConnected?: boolean; kadFirewalled?: boolean };
+}
+
+export type QbitClient = ReturnType<typeof createQbit>;
+
+export const qbit = createQbit("qbittorrent");
+export const amule = createQbit("amule");
+
+/** Cliente del servicio. */
+export const qbitFor = (service: QbitService): QbitClient => (service === "amule" ? amule : qbit);
