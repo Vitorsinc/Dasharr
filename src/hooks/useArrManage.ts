@@ -23,6 +23,11 @@ export const useRootFolders = (service: ArrService) =>
 export const useImportLists = (service: ArrService) => useServiceQuery(service, ["importlists"], arrManage(service).getImportLists);
 export const useExclusions = (service: ArrService) => useServiceQuery(service, ["exclusions"], arrManage(service).getExclusions);
 export const useDelayProfiles = (service: ArrService) => useServiceQuery(service, ["delayprofiles"], arrManage(service).getDelayProfiles);
+export const useTasks = (service: ArrService) => useServiceQuery(service, ["tasks"], arrManage(service).getTasks);
+export const useReleaseProfiles = (service: ArrService) => useServiceQuery(service, ["releaseprofiles"], arrManage(service).getReleaseProfiles);
+/** Indexadores del propio *arr (los que usa un perfil de release); no confundir con los de Prowlarr. */
+export const useArrIndexers = (service: ArrService) =>
+  useServiceQuery(service, ["arrindexers"], arrManage(service).getIndexers, { staleTime: REFRESH.library });
 
 /**
  * Ejecuta un cambio en un servicio: avisa del resultado (con el motivo de validación si lo rechaza) y

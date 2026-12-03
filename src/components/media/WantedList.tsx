@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { Info, Search, User } from "lucide-react";
+import { ContextMenuArea } from "@/components/ContextMenu";
 import { ConfirmDialog } from "@/components/Dialog";
 import { ErrorPanel } from "@/components/ErrorPanel";
 import { Empty, Loading, Segmented } from "@/components/ui";
@@ -75,14 +76,24 @@ export function WantedList({
       ) : (
         <div className="card divide-y divide-border">
           {rows.slice(0, shown).map((r) => (
-            <div key={r.key} className="flex items-center gap-3 px-4 py-2">
+            <ContextMenuArea
+              key={r.key}
+              className="flex items-center gap-3 px-4 py-2"
+              title={r.subtitle ? `${r.title} · ${r.subtitle}` : r.title}
+              entries={() => [
+                r.onOpen && { label: t.menu.open, icon: Info, onSelect: r.onOpen },
+                "-",
+                { label: t.library.searchNow, icon: Search, onSelect: r.onAuto },
+                { label: t.releases.manual, icon: User, onSelect: r.onManual },
+              ]}
+            >
               <Poster src={r.poster} title={r.title} className="w-8 shrink-0 rounded" />
               <button className="min-w-0 flex-1 text-left" onClick={r.onOpen} disabled={!r.onOpen}>
                 <div className="truncate text-sm font-medium">{r.title}</div>
                 {r.subtitle && <div className="truncate text-xs text-muted">{r.subtitle}</div>}
               </button>
               <SearchChoice what={r.title} onAuto={r.onAuto} onManual={r.onManual} />
-            </div>
+            </ContextMenuArea>
           ))}
           {rows.length > shown && (
             <button className="w-full px-4 py-2 text-sm text-accent hover:bg-surface-2" onClick={() => setShown((n) => n + STEP)}>

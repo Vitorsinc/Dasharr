@@ -26,6 +26,10 @@ export interface QueueRecord {
   estimatedCompletionTime?: string;
   downloadClient?: string;
   downloadId?: string;
+  indexer?: string;
+  protocol?: string;
+  quality?: { quality?: { name?: string } };
+  added?: string;
   trackedDownloadStatus?: "ok" | "warning" | "error";
   statusMessages?: { title?: string; messages?: string[] }[];
   errorMessage?: string;
@@ -35,6 +39,18 @@ export interface QueueRecord {
   series?: { title: string };
   episode?: { seasonNumber: number; episodeNumber: number; title: string };
 }
+
+export interface QueueRemoveOptions {
+  removeFromClient: boolean;
+  blocklist: boolean;
+  skipRedownload?: boolean;
+}
+
+const removeQuery = (o: QueueRemoveOptions) => ({
+  removeFromClient: o.removeFromClient,
+  blocklist: o.blocklist,
+  skipRedownload: o.blocklist && !!o.skipRedownload,
+});
 
 export type ArrService = Extract<ServiceKind, "radarr" | "sonarr">;
 
@@ -177,15 +193,28 @@ export function arrCommon(service: ArrService) {
     getQualityProfiles: () => apiRequest<QualityProfile[]>(service, { path: "/api/v3/qualityprofile" }),
     getRootFolders: () => apiRequest<RootFolder[]>(service, { path: "/api/v3/rootfolder" }),
     command: (body: Record<string, unknown>) => apiRequest<unknown>(service, { method: "POST", path: "/api/v3/command", json: body }),
-    /** Quita un elemento de la cola. `blocklist` evita que el *arr vuelva a bajar esa release. */
-    removeFromQueue: (id: number, o: { removeFromClient: boolean; blocklist: boolean }) =>
+    /** Quita un elemento de la cola. `blocklist` evita que el *arr vuelva a bajar esa release; `skipRedownload` evita que busque otra. */
+    removeFromQueue: (id: number, o: QueueRemoveOptions) =>
       apiRequest<unknown>(service, {
         method: "DELETE",
         path: `/api/v3/queue/${id}`,
-        query: { removeFromClient: o.removeFromClient, blocklist: o.blocklist, skipRedownload: false },
+        query: removeQuery(o),
+      }),
+    /** Igual que `removeFromQueue`, pero para varios elementos de una vez. */
+    removeFromQueueBulk: (ids: number[], o: QueueRemoveOptions) =>
+      apiRequest<unknown>(service, {
+        method: "DELETE",
+        path: "/api/v3/queue/bulk",
+        query: removeQuery(o),
+        json: { ids },
       }),
     /** Descarga ya un elemento retrasado por el perfil de retraso. */
     grabQueueItem: (id: number) => apiRequest<unknown>(service, { method: "POST", path: `/api/v3/queue/grab/${id}` }),
+    grabQueueItems: (ids: number[]) =>
+      apiRequest<unknown>(service, { method: "POST", path: "/api/v3/queue/grab/bulk", json: { ids } }),
+    /** Pide al *arr que vuelva a leer el estado de los clientes de descarga (botón «Actualizar» de su cola). */
+    refreshDownloads: () =>
+      apiRequest<unknown>(service, { method: "POST", path: "/api/v3/command", json: { name: "RefreshMonitoredDownloads" } }),
     getQueue: async () =>
       (
         await apiRequest<{ records: QueueRecord[] }>(service, {
@@ -195,6 +224,8 @@ export function arrCommon(service: ArrService) {
             includeMovie: service === "radarr",
             includeSeries: service === "sonarr",
             includeEpisode: service === "sonarr",
+            // Lo que el *arr no sabe a qué pertenece: justo lo que suele necesitar importación manual.
+            ...(service === "radarr" ? { includeUnknownMovieItems: true } : { includeUnknownSeriesItems: true }),
           },
         })
       ).records ?? [],

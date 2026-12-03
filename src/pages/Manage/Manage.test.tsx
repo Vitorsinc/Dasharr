@@ -156,9 +156,32 @@ test("etiquetas: uso, crear, renombrar y borrar", async () => {
   await userEvent.click(within(rename).getByRole("button", { name: "Guardar" }));
   await vi.waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body.value).toEqual({ id: 2, label: "niños" }));
 
+  // «4k» la usa un perfil de retraso: el *arr no deja borrarla, así que se explica y no se intenta.
   await userEvent.click(screen.getByRole("button", { name: "Borrar: 4k" }));
-  await userEvent.click(within(await screen.findByRole("dialog", { name: "Borrar etiqueta" })).getByRole("button", { name: "Borrar" }));
-  await vi.waitFor(() => expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/v3/tag/1"));
+  const inUse = await screen.findByRole("dialog", { name: "«4k» se usa en ajustes" });
+  expect(inUse).toHaveTextContent("un perfil de retraso");
+  await userEvent.click(within(inUse).getAllByRole("button", { name: "Cerrar" }).at(-1)!);
+  expect(calls.find((c) => c.method === "DELETE")).toBeUndefined();
+});
+
+test("etiquetas: al borrar se quita antes de las películas que la llevan", async () => {
+  const calls = backend({ "/api/v3/tag/detail": [{ id: 3, label: "lang-es", movieIds: [7, 8], releaseProfileIds: [] }] });
+  renderApp("/ajustes/servicios/radarr/etiquetas");
+  await userEvent.click(await screen.findByRole("button", { name: "Borrar: lang-es" }));
+  const confirm = await screen.findByRole("dialog", { name: "Borrar etiqueta" });
+  expect(confirm).toHaveTextContent("de las 2 películas o series");
+  await userEvent.click(within(confirm).getByRole("button", { name: "Borrar" }));
+  await vi.waitFor(() => expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/api/v3/tag/3"));
+  const put = calls.find((c) => c.method === "PUT");
+  expect(put.path).toBe("/api/v3/movie/editor");
+  expect(put.body.value).toEqual({ movieIds: [7, 8], tags: [3], applyTags: "remove" });
+  expect(calls.indexOf(put)).toBeLessThan(calls.findIndex((c) => c.method === "DELETE"));
+});
+
+test("etiquetas: un perfil de lanzamiento también cuenta como uso en ajustes", async () => {
+  backend({ "/api/v3/tag/detail": [{ id: 8, label: "es-priority", movieIds: [], releaseProfileIds: [1] }] });
+  renderApp("/ajustes/servicios/radarr/etiquetas");
+  expect(await screen.findByText("1 en ajustes")).toBeInTheDocument();
 });
 
 test("carpetas raíz: añadir y quitar con confirmación", async () => {

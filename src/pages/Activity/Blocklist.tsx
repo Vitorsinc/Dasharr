@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Trash2, XCircle } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog } from "@/components/Dialog";
+import { ContextMenuArea, copyEntry } from "@/components/ContextMenu";
 import { ErrorPanel } from "@/components/ErrorPanel";
 import { Empty, Loading, Pager } from "@/components/ui";
 import type { ArrService } from "@/api/arr";
@@ -91,7 +92,25 @@ export function Blocklist({ service }: { service: ArrService }) {
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-sm md:flex-nowrap md:py-1.5">
+                <ContextMenuArea
+                  as="li"
+                  key={r.id}
+                  className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2 text-sm md:flex-nowrap md:py-1.5"
+                  title={what}
+                  entries={() => {
+                    const many = selected.has(r.id) && selected.size > 1;
+                    return [
+                      !many && copyEntry(t.menu.copyName, r.sourceTitle),
+                      "-",
+                      {
+                        label: many ? `${t.blocklist.remove} (${selected.size})` : t.blocklist.remove,
+                        icon: XCircle,
+                        danger: true,
+                        onSelect: () => setPending(many ? { kind: "selected" } : { kind: "one", item: r }),
+                      },
+                    ];
+                  }}
+                >
                   <input
                     type="checkbox"
                     className="h-4 w-4 shrink-0"
@@ -124,7 +143,7 @@ export function Blocklist({ service }: { service: ArrService }) {
                   >
                     <XCircle className="h-4 w-4" aria-hidden />
                   </button>
-                </li>
+                </ContextMenuArea>
               );
             })}
           </ul>

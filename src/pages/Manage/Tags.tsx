@@ -11,11 +11,25 @@ import { t } from "@/i18n/es";
 /** Cuántas cosas de la biblioteca y de los ajustes llevan la etiqueta. */
 export function tagUsage(d: TagDetail) {
   const items = (d.movieIds?.length ?? 0) + (d.seriesIds?.length ?? 0);
-  const other = [d.delayProfileIds, d.importListIds, d.notificationIds, d.indexerIds, d.downloadClientIds, d.restrictionIds, d.autoTagIds].reduce(
-    (n, l) => n + (l?.length ?? 0),
-    0,
-  );
-  return { items, other };
+  const where = SETTINGS_KEYS.filter((k) => d[k]?.length);
+  const other = where.reduce((n, k) => n + (d[k]?.length ?? 0), 0);
+  return { items, other, where };
+}
+
+/** Ajustes que pueden llevar etiqueta. Mientras alguno la lleve, el *arr no deja borrarla (409). */
+const SETTINGS_KEYS = [
+  "delayProfileIds",
+  "importListIds",
+  "notificationIds",
+  "indexerIds",
+  "downloadClientIds",
+  "restrictionIds",
+  "releaseProfileIds",
+  "autoTagIds",
+] as const;
+
+function listJoin(parts: string[]) {
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} y ${parts[parts.length - 1]}` : (parts[0] ?? "");
 }
 
 function RenameDialog({ tag, onSave, onClose }: { tag: TagDetail; onSave: (label: string) => Promise<boolean>; onClose: () => void }) {
@@ -116,13 +130,39 @@ export function Tags({ service }: { service: ArrService }) {
           onSave={(l) => run(() => api.updateTag({ id: renaming.id, label: l }), t.manage.tags.renamed, keys)}
         />
       )}
-      <ConfirmDialog
-        open={!!deleting}
-        onOpenChange={(o) => !o && setDeleting(null)}
-        title={t.manage.tags.deleteTitle}
-        message={deleting ? t.manage.tags.deleteMessage(deleting.label) : ""}
-        onConfirm={() => deleting && run(() => api.deleteTag(deleting.id), t.manage.tags.deleted, keys)}
-      />
+      {deleting && tagUsage(deleting).other > 0 ? (
+        <Dialog open onOpenChange={(o) => !o && setDeleting(null)} title={t.manage.tags.inUseTitle(deleting.label)}>
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-muted">
+              {t.manage.tags.inUseMessage(listJoin(tagUsage(deleting).where.map((k) => t.manage.tags.inUseKinds[k])))}
+            </p>
+            <div className="flex justify-end">
+              <button className="btn-primary" onClick={() => setDeleting(null)}>
+                {t.common.close}
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      ) : (
+        <ConfirmDialog
+          open={!!deleting}
+          onOpenChange={(o) => !o && setDeleting(null)}
+          title={t.manage.tags.deleteTitle}
+          message={deleting ? t.manage.tags.deleteMessage(deleting.label, tagUsage(deleting).items) : ""}
+          onConfirm={() =>
+            deleting &&
+            run(
+              async () => {
+                const ids = [...(deleting.movieIds ?? []), ...(deleting.seriesIds ?? [])];
+                if (ids.length) await api.untagLibrary(deleting.id, ids);
+                await api.deleteTag(deleting.id);
+              },
+              t.manage.tags.deleted,
+              keys,
+            )
+          }
+        />
+      )}
     </div>
   );
 }

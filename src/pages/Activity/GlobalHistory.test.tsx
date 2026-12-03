@@ -55,7 +55,7 @@ test("historial global de Radarr: lista, filtra por tipo, pagina y marca como fa
       },
     },
   });
-  renderApp("/actividad/radarr");
+  renderApp("/actividad/radarr/historial");
   const tabs = await screen.findByRole("navigation", { name: "Secciones de actividad" });
   expect(within(tabs).getByRole("link", { name: "Historial" })).toHaveAttribute("aria-current", "page");
   const list = await screen.findByRole("list", { name: "Historial" });
@@ -98,7 +98,7 @@ test("historial global de Sonarr: pide serie y episodio y usa sus números de ev
       },
     },
   });
-  renderApp("/actividad/sonarr");
+  renderApp("/actividad/sonarr/historial");
   expect(await screen.findByText("No hay nada en el historial con este filtro.")).toBeInTheDocument();
   const first = calls.find((c) => c.path === "/api/v3/history");
   expect(q(first, "includeSeries")).toEqual(["true"]);
