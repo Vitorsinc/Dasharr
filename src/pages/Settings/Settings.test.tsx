@@ -53,6 +53,23 @@ test("Beszel se configura con correo y contraseña, sin proxy", async () => {
   });
 });
 
+test("aMule (Mularr) se guarda solo con la dirección: usuario, contraseña y API key son opcionales", async () => {
+  const save = vi.fn();
+  mockBackend({ settings, commands: { save_service: save } });
+  renderApp("/ajustes/servicios/amule");
+  const amule = await screen.findByRole("region", { name: "aMule" });
+  expect(within(amule).getByText(/Solo la dirección de Mularr, sin ruta/)).toBeInTheDocument();
+  expect(within(amule).getByLabelText("Usuario")).toBeInTheDocument();
+  expect(within(amule).getByLabelText(/API key de Mularr/)).toBeInTheDocument();
+  await userEvent.type(within(amule).getByLabelText(/^Dirección local/), "http://192.168.1.138:8940");
+  await userEvent.click(within(amule).getByRole("button", { name: "Guardar" }));
+  expect(save).toHaveBeenCalledWith({
+    service: "amule",
+    config: { localUrl: "http://192.168.1.138:8940", externalUrl: null, enabled: true },
+    secrets: { apiKey: undefined, username: "", password: undefined, proxyUsername: "", proxyPassword: undefined },
+  });
+});
+
 test("guarda con semántica de parche: el secreto no tocado no se envía", async () => {
   const save = vi.fn();
   mockBackend({ settings, commands: { save_service: save } });
@@ -134,9 +151,10 @@ test("Servicios se divide en una subpestaña por servicio y solo muestra el form
     "Plex",
     "Seerr",
     "Beszel",
+    "aMule",
   ]);
   expect(await screen.findByRole("region", { name: "Radarr" })).toBeInTheDocument();
-  for (const other of ["Sonarr", "Prowlarr", "Bazarr", "qBittorrent", "Tracearr", "Plex", "Seerr", "Beszel"])
+  for (const other of ["Sonarr", "Prowlarr", "Bazarr", "qBittorrent", "Tracearr", "Plex", "Seerr", "Beszel", "aMule"])
     expect(screen.queryByRole("region", { name: other })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Importar desde archivo" })).toBeInTheDocument();
   await userEvent.click(within(services).getByRole("link", { name: "Bazarr" }));
@@ -195,4 +213,45 @@ test("la instalación automática se puede desactivar", async () => {
   expect(toggle).toHaveAttribute("aria-checked", "false");
   expect(getPrefs().autoUpdate).toBe(false);
   setPrefs({ autoUpdate: true });
+});
+
+function arrMeta() {
+  return (req: { path: string }) => {
+    if (req.path === "/api/v3/rootfolder") return [{ id: 1, path: "/tv" }, { id: 2, path: "/anime" }];
+    if (req.path === "/api/v3/qualityprofile") return [{ id: 1, name: "HD" }, { id: 2, name: "Anime" }];
+    return [];
+  };
+}
+
+test("series y anime tienen cada uno su bloque y guardan sus propios valores por defecto", async () => {
+  mockBackend({ api: { sonarr: arrMeta(), radarr: arrMeta() } });
+  renderApp("/ajustes/contenido");
+  const series = await screen.findByRole("region", { name: "Valores por defecto de Series" });
+  const anime = screen.getByRole("region", { name: "Valores por defecto de Anime" });
+  expect(within(series).getByRole("heading", { name: "Series" })).toBeInTheDocument();
+  expect(within(anime).getByRole("heading", { name: "Anime" })).toBeInTheDocument();
+  // Sin nada guardado: todos los episodios y búsqueda automática.
+  expect(within(anime).getByLabelText("Monitorizar Anime")).toHaveValue("all");
+  expect(within(anime).getByRole("tab", { name: "Búsqueda automática" })).toHaveAttribute("aria-selected", "true");
+
+  await userEvent.selectOptions(within(anime).getByLabelText("Monitorizar Anime"), "latestSeason");
+  await userEvent.click(within(anime).getByRole("tab", { name: "Búsqueda manual" }));
+  await userEvent.selectOptions(within(series).getByLabelText("Perfil de calidad Series"), "1");
+  await userEvent.click(within(series).getByRole("tab", { name: "No buscar" }));
+
+  const { seriesDefaults } = getPrefs();
+  expect(seriesDefaults.anime).toMatchObject({ rootFolderPath: "/anime", qualityProfileId: 2, monitor: "latestSeason", searchMode: "manual" });
+  expect(seriesDefaults.series).toMatchObject({ rootFolderPath: "/tv", qualityProfileId: 1, monitor: "all", searchMode: "none" });
+  setPrefs({ seriesDefaults: {}, movieDefaults: {} });
+});
+
+test("películas guarda la disponibilidad mínima y la búsqueda al añadir", async () => {
+  mockBackend({ api: { sonarr: arrMeta(), radarr: arrMeta() } });
+  renderApp("/ajustes/contenido");
+  const movies = await screen.findByRole("region", { name: "Valores por defecto de Películas" });
+  expect(within(movies).getByLabelText("Disponibilidad mínima Películas")).toHaveValue("released");
+  await userEvent.selectOptions(within(movies).getByLabelText("Disponibilidad mínima Películas"), "inCinemas");
+  await userEvent.click(within(movies).getByRole("tab", { name: "No buscar" }));
+  expect(getPrefs().movieDefaults).toMatchObject({ minimumAvailability: "inCinemas", searchMode: "none" });
+  setPrefs({ seriesDefaults: {}, movieDefaults: {} });
 });

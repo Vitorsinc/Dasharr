@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { CheckSquare, Eye, EyeOff, FileX, FolderSearch, Info, Pencil, Plus, RefreshCw, Search, TextCursorInput, Trash2, User } from "lucide-react";
+import type { MenuEntry } from "@/components/ContextMenu";
 import { Page } from "@/components/Page";
 import { ErrorPanel, NotConfigured } from "@/components/ErrorPanel";
 import { Empty, Loading, Segmented } from "@/components/ui";
@@ -40,7 +41,7 @@ import { BulkEditBar } from "@/components/media/BulkEditBar";
 import { usePrefs } from "@/hooks/usePrefs";
 import { t } from "@/i18n/es";
 import { movieDefaultsFor } from "@/lib/anime";
-import { MovieDetail } from "./MovieDetail";
+import { MovieDetail, type MovieIntent } from "./MovieDetail";
 import { UpcomingMovies } from "./Upcoming";
 
 type Tab = "library" | "upcoming" | "wanted" | "queue";
@@ -77,6 +78,11 @@ export default function MoviesPage() {
   const activeTag = tags.data?.some((x) => x.id === tag) ? tag : null;
   const [adding, setAdding] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [intent, setIntent] = useState<MovieIntent | undefined>();
+  const openDetail = (id: number | null, i?: MovieIntent) => {
+    setSelectedId(id);
+    setIntent(i);
+  };
   const [manualFor, setManualFor] = useState<Movie | null>(null);
 
   const [{ hiddenRatings, movieDefaults }] = usePrefs();
@@ -119,6 +125,39 @@ export default function MoviesPage() {
   );
   const existing = useMemo(() => new Set((movies.data ?? []).map((m) => m.tmdbId)), [movies.data]);
   const selected = movies.data?.find((m) => m.id === selectedId) ?? null;
+  /** Menú contextual de un póster: lo mismo que la ficha, sin abrirla. En modo selección no hay menú. */
+  const movieMenu = (m: Movie): MenuEntry[] =>
+    selecting
+      ? []
+      : [
+          { label: t.menu.open, icon: Info, onSelect: () => openDetail(m.id) },
+          "-",
+          { label: t.library.searchNow, icon: Search, onSelect: () => run(() => radarr.search([m.id]), t.library.searchStarted) },
+          { label: t.releases.manual, icon: User, onSelect: () => setManualFor(m) },
+          {
+            label: m.monitored ? t.library.monitorOff : t.library.monitorOn,
+            icon: m.monitored ? EyeOff : Eye,
+            onSelect: () =>
+              run(() => radarr.editMovies([m.id], { monitored: !m.monitored }), m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel),
+          },
+          "-",
+          { label: t.editMedia.edit, icon: Pencil, onSelect: () => openDetail(m.id, "edit") },
+          { label: t.seriesTools.refresh, icon: RefreshCw, onSelect: () => run(() => radarr.refreshMovie(m.id), t.movieTools.refreshStarted) },
+          { label: t.seriesTools.rescan, icon: FolderSearch, onSelect: () => run(() => radarr.rescanMovie(m.id), t.seriesTools.rescanStarted) },
+          m.hasFile && { label: t.seriesTools.rename, icon: TextCursorInput, onSelect: () => openDetail(m.id, "rename") },
+          "-",
+          {
+            label: t.bulk.select,
+            icon: CheckSquare,
+            onSelect: () => {
+              setSelecting(true);
+              setPicked(new Set([m.id]));
+            },
+          },
+          "-",
+          m.hasFile && m.movieFile?.id != null && { label: t.seriesTools.deleteFile, icon: FileX, danger: true, onSelect: () => openDetail(m.id, "deleteFile") },
+          { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => openDetail(m.id, "delete") },
+        ];
   const downloadingIds = useMemo(() => new Set((queue.data ?? []).map((r) => r.movieId)), [queue.data]);
 
   if (movies.configured === false)
@@ -241,6 +280,7 @@ export default function MoviesPage() {
                     run(() => radarr.editMovies([m.id], { monitored: !m.monitored }), m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel)
                   }
                   onClick={() => (selecting ? togglePick(m.id) : setSelectedId(m.id))}
+                  menu={() => movieMenu(m)}
                 />
               ))}
             </PosterGrid>
@@ -275,7 +315,12 @@ export default function MoviesPage() {
           )}
         </>
       )}
-      <MovieDetail movie={selected} onClose={() => setSelectedId(null)} />
+      <MovieDetail
+        key={`${selectedId}:${intent ?? ""}`}
+        movie={selected}
+        intent={intent}
+        onClose={() => openDetail(null)}
+      />
       <AddMediaDialog<Movie>
         open={adding}
         onOpenChange={setAdding}
@@ -294,13 +339,9 @@ export default function MoviesPage() {
         rootFolders={meta.roots.data ?? []}
         manualHint={t.library.addManualMovieHint}
         onAdd={async (m, o) => {
-          const added = await radarr.addMovie(m, { ...o, monitored: true });
+          const added = await radarr.addMovie(m, { ...o, monitored: true, minimumAvailability: preset.minimumAvailability });
           await qc.invalidateQueries({ queryKey: ["radarr"] });
           if (o.searchMode === "manual") setManualFor(added);
-        }}
-        onQuickAdd={async (m, o) => {
-          await radarr.addMovie(m, { ...o, monitored: true });
-          await qc.invalidateQueries({ queryKey: ["radarr"] });
         }}
       />
       <ReleaseSearchDialog

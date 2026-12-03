@@ -104,6 +104,8 @@ export interface AddMovieOptions {
   rootFolderPath: string;
   monitored: boolean;
   search: boolean;
+  /** Por defecto, "released". */
+  minimumAvailability?: MinimumAvailability;
 }
 
 const common = arrCommon("radarr");
@@ -122,7 +124,7 @@ export const radarr = {
         qualityProfileId: o.qualityProfileId,
         rootFolderPath: o.rootFolderPath,
         monitored: o.monitored,
-        minimumAvailability: "released",
+        minimumAvailability: o.minimumAvailability ?? "released",
         addOptions: { searchForMovie: o.search },
       },
     }),

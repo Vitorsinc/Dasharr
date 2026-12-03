@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { CheckSquare, Eye, EyeOff, FolderSearch, Info, Pencil, Plus, RefreshCw, Search, TextCursorInput, Trash2 } from "lucide-react";
+import type { MenuEntry } from "@/components/ContextMenu";
 import { Page } from "@/components/Page";
 import { ErrorPanel, NotConfigured } from "@/components/ErrorPanel";
 import { Empty, Loading, Segmented } from "@/components/ui";
@@ -40,7 +41,7 @@ import { useRun, useTags } from "@/hooks/useArrManage";
 import { BulkEditBar } from "@/components/media/BulkEditBar";
 import { t } from "@/i18n/es";
 import { defaultsFor, kindOf, looksLikeAnime, seriesTypeLabel, typeForKind, type SeriesKind } from "@/lib/anime";
-import { SeriesDetail } from "./SeriesDetail";
+import { SeriesDetail, type SeriesIntent } from "./SeriesDetail";
 
 type Tab = "library" | "wanted" | "queue";
 
@@ -107,6 +108,15 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
   const addKind: SeriesKind = seriesType === "anime" ? "anime" : "series";
   const preset = defaultsFor(addKind, meta.roots.data ?? [], meta.profiles.data ?? [], seriesDefaults[addKind]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [intent, setIntent] = useState<SeriesIntent | undefined>();
+  const openDetail = (id: number | null, i?: SeriesIntent) => {
+    setSelectedId(id);
+    setIntent(i);
+  };
+  // Qué monitorizar arranca con lo elegido en Ajustes para series o anime, y sigue al tipo si se cambia al añadir.
+  useEffect(() => {
+    if (adding) setMonitor(preset.monitor);
+  }, [adding, preset.monitor]);
 
   const showFa = !hiddenRatings.includes("filmaffinity");
   const sortSources = SERIES_SOURCES.filter((s) => !hiddenRatings.includes(s));
@@ -132,6 +142,37 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
   );
   const existing = useMemo(() => new Set((series.data ?? []).map((s) => s.tvdbId)), [series.data]);
   const selected = series.data?.find((s) => s.id === selectedId) ?? null;
+  /** Menú contextual de un póster: lo mismo que la ficha, sin abrirla. En modo selección no hay menú. */
+  const seriesMenu = (s: Series): MenuEntry[] =>
+    selecting
+      ? []
+      : [
+          { label: t.menu.open, icon: Info, onSelect: () => openDetail(s.id) },
+          "-",
+          { label: t.library.searchNow, icon: Search, onSelect: () => run(() => sonarr.searchSeries(s.id), t.library.searchStarted) },
+          {
+            label: s.monitored ? t.library.monitorOff : t.library.monitorOn,
+            icon: s.monitored ? EyeOff : Eye,
+            onSelect: () =>
+              run(() => sonarr.editSeries([s.id], { monitored: !s.monitored }), s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel),
+          },
+          "-",
+          { label: t.editMedia.edit, icon: Pencil, onSelect: () => openDetail(s.id, "edit") },
+          { label: t.seriesTools.refresh, icon: RefreshCw, onSelect: () => run(() => sonarr.refreshSeries(s.id), t.seriesTools.refreshStarted) },
+          { label: t.seriesTools.rescan, icon: FolderSearch, onSelect: () => run(() => sonarr.rescanSeries(s.id), t.seriesTools.rescanStarted) },
+          { label: t.seriesTools.rename, icon: TextCursorInput, onSelect: () => openDetail(s.id, "rename") },
+          "-",
+          {
+            label: t.bulk.select,
+            icon: CheckSquare,
+            onSelect: () => {
+              setSelecting(true);
+              setPicked(new Set([s.id]));
+            },
+          },
+          "-",
+          { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => openDetail(s.id, "delete") },
+        ];
   const downloadingIds = useMemo(() => new Set((queue.data ?? []).map((r) => r.seriesId)), [queue.data]);
 
   if (series.configured === false)
@@ -257,6 +298,7 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
                     run(() => sonarr.editSeries([s.id], { monitored: !s.monitored }), s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel)
                   }
                   onClick={() => (selecting ? togglePick(s.id) : setSelectedId(s.id))}
+                  menu={() => seriesMenu(s)}
                 />
               ))}
             </PosterGrid>
@@ -291,7 +333,7 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
           )}
         </>
       )}
-      <SeriesDetail series={selected} onClose={() => setSelectedId(null)} />
+      <SeriesDetail key={`${selectedId}:${intent ?? ""}`} series={selected} intent={intent} onClose={() => openDetail(null)} />
       <ReleaseSearchDialog service="sonarr" query={manual?.query ?? null} what={manual?.what ?? ""} onClose={() => setManual(null)} />
       <AddMediaDialog<Series>
         open={adding}
@@ -339,18 +381,6 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
           const added = await sonarr.addSeries(s, { ...o, monitor, seriesType });
           await qc.invalidateQueries({ queryKey: ["sonarr"] });
           if (o.searchMode === "manual") setSelectedId(added.id);
-        }}
-        onQuickAdd={async (s, o) => {
-          const type: SeriesType = kind === "anime" || looksLikeAnime(s) ? "anime" : s.seriesType === "daily" ? "daily" : "standard";
-          const d = defaultsFor(type === "anime" ? "anime" : "series", meta.roots.data ?? [], meta.profiles.data ?? [], seriesDefaults[type === "anime" ? "anime" : "series"]);
-          await sonarr.addSeries(s, {
-            ...o,
-            qualityProfileId: d.qualityProfileId ?? o.qualityProfileId,
-            rootFolderPath: d.rootFolderPath ?? o.rootFolderPath,
-            monitor,
-            seriesType: type,
-          });
-          await qc.invalidateQueries({ queryKey: ["sonarr"] });
         }}
       />
     </Page>

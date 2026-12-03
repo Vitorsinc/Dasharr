@@ -1,11 +1,28 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { SeriesKind } from "@/lib/anime";
+import type { MinimumAvailability } from "@/api/radarr";
+import type { MonitorOption } from "@/api/sonarr";
 
 export type Theme = "dark" | "light" | "system";
+/** Búsqueda al añadir: no buscar, búsqueda automática o abrir la búsqueda manual después de añadir. */
+export type SearchOnAdd = "none" | "auto" | "manual";
+/** Valores por defecto al añadir. Todos opcionales: lo que falta se resuelve con `ADD_DEFAULTS`. */
 export interface LibraryDefaults {
   rootFolderPath?: string;
   qualityProfileId?: number;
+  /** Qué hacer al añadir (por defecto, búsqueda automática). */
+  searchMode?: SearchOnAdd;
+  /** Solo películas: disponibilidad mínima (por defecto, estrenada). */
+  minimumAvailability?: MinimumAvailability;
+  /** Solo series y anime: qué episodios monitorizar (por defecto, todos). */
+  monitor?: MonitorOption;
 }
+/** Lo que se usa cuando en Ajustes no se ha elegido nada. */
+export const ADD_DEFAULTS = {
+  searchMode: "auto",
+  minimumAvailability: "released",
+  monitor: "all",
+} as const satisfies { searchMode: SearchOnAdd; minimumAvailability: MinimumAvailability; monitor: MonitorOption };
 /** Fuentes de notas que se pueden mostrar u ocultar en Ajustes. */
 export const RATING_SOURCES = ["filmaffinity", "letterboxd", "imdb", "tmdb", "rottenTomatoes", "metacritic", "trakt", "tvdb"] as const;
 export type RatingSource = (typeof RATING_SOURCES)[number];

@@ -1,5 +1,5 @@
 import type { QualityProfile, RootFolder } from "@/api/arr";
-import { radarr, type Movie } from "@/api/radarr";
+import { radarr, type MinimumAvailability, type Movie } from "@/api/radarr";
 import { sonarr, type MonitorOption, type Series, type SeriesType } from "@/api/sonarr";
 import { sendDealToQbit, type TrackerDeal } from "@/api/trackers";
 import { apiRequest } from "@/lib/tauri";
@@ -52,7 +52,8 @@ export type DealPlan =
       item: Movie;
       roots: RootFolder[];
       profiles: QualityProfile[];
-      defaults: { rootFolderPath?: string; qualityProfileId?: number };
+      /** De Ajustes → Películas. La búsqueda no cuenta: el torrent se manda a mano. */
+      defaults: { rootFolderPath?: string; qualityProfileId?: number; minimumAvailability?: MinimumAvailability };
     }
   | {
       service: "sonarr";
@@ -61,15 +62,17 @@ export type DealPlan =
       seriesType: SeriesType;
       roots: RootFolder[];
       profiles: QualityProfile[];
-      defaults: { rootFolderPath?: string; qualityProfileId?: number };
+      /** De Ajustes → Series o Anime, según el tipo. La búsqueda no cuenta: el torrent se manda a mano. */
+      defaults: { rootFolderPath?: string; qualityProfileId?: number; monitor?: MonitorOption };
     };
 
-/** Carpeta, perfil (y en series tipo y seguimiento) que se eligen antes de añadir. */
+/** Carpeta, perfil (y en películas disponibilidad mínima; en series tipo y seguimiento) que se eligen antes de añadir. */
 export interface DealChoice {
   qualityProfileId: number;
   rootFolderPath: string;
   seriesType?: SeriesType;
   monitor?: MonitorOption;
+  minimumAvailability?: MinimumAvailability;
 }
 
 async function planMovie(d: TrackerDeal): Promise<DealPlan> {
@@ -82,8 +85,12 @@ async function planMovie(d: TrackerDeal): Promise<DealPlan> {
     const found: Movie | undefined = term ? (await radarr.lookup(term))[0] : undefined;
     if (!found) return { service, status: "notFound" };
     const [roots, profiles] = await Promise.all([radarr.getRootFolders(), radarr.getQualityProfiles()]);
-    const defaults = movieDefaultsFor(roots as RootFolder[], profiles as QualityProfile[], getPrefs().movieDefaults);
-    return { service, status: "new", item: found, roots, profiles, defaults };
+    const { rootFolderPath, qualityProfileId, minimumAvailability } = movieDefaultsFor(
+      roots as RootFolder[],
+      profiles as QualityProfile[],
+      getPrefs().movieDefaults,
+    );
+    return { service, status: "new", item: found, roots, profiles, defaults: { rootFolderPath, qualityProfileId, minimumAvailability } };
   } catch (e) {
     return { service, status: notConfigured(e) ? "notConfigured" : "failed", error: e };
   }
@@ -109,8 +116,8 @@ async function planSeries(d: TrackerDeal): Promise<DealPlan> {
     const seriesType: SeriesType = looksLikeAnime(found) ? "anime" : found.seriesType === "daily" ? "daily" : "standard";
     const kind = seriesType === "anime" ? "anime" : "series";
     const [roots, profiles] = await Promise.all([sonarr.getRootFolders(), sonarr.getQualityProfiles()]);
-    const defaults = defaultsFor(kind, roots, profiles, getPrefs().seriesDefaults[kind]);
-    return { service, status: "new", item: found, seriesType, roots, profiles, defaults };
+    const { rootFolderPath, qualityProfileId, monitor } = defaultsFor(kind, roots, profiles, getPrefs().seriesDefaults[kind]);
+    return { service, status: "new", item: found, seriesType, roots, profiles, defaults: { rootFolderPath, qualityProfileId, monitor } };
   } catch (e) {
     return { service, status: notConfigured(e) ? "notConfigured" : "failed", error: e };
   }
@@ -130,13 +137,14 @@ async function addPlanned(plan: Extract<DealPlan, { status: "new" }>, c: DealCho
         rootFolderPath: c.rootFolderPath,
         monitored: true,
         search: false,
+        minimumAvailability: c.minimumAvailability ?? plan.defaults.minimumAvailability,
       });
       return { service, status: "added", title: added.title ?? plan.item.title };
     }
     const added = await sonarr.addSeries(plan.item, {
       qualityProfileId: c.qualityProfileId,
       rootFolderPath: c.rootFolderPath,
-      monitor: c.monitor ?? "all",
+      monitor: c.monitor ?? plan.defaults.monitor ?? "all",
       seriesType: c.seriesType ?? plan.seriesType,
       search: false,
     });

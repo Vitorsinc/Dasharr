@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Ban, Plus, RefreshCw } from "lucide-react";
 import { Dialog } from "@/components/Dialog";
+import { AddOptionsDialog, type AddOptionsChoice } from "@/components/media/AddOptionsDialog";
 import { Toggle } from "@/components/ui";
 import { MonitorIcon } from "@/components/media/MonitorToggle";
 import { Poster } from "@/components/media/PosterCard";
@@ -196,6 +197,7 @@ export function CollectionDetail({ collection: c, library, onClose }: { collecti
   const meta = useRadarrMeta();
   const [{ movieDefaults }] = usePrefs();
   const [busy, setBusy] = useState(false);
+  const [toAdd, setToAdd] = useState<CollectionMovie[] | null>(null);
   const [movieId, setMovieId] = useState<number | null>(null);
   const byTmdb = useMemo(() => new Map(library.map((m) => [m.tmdbId, m])), [library]);
   if (!c) return null;
@@ -205,29 +207,36 @@ export function CollectionDetail({ collection: c, library, onClose }: { collecti
   const owned = library.find((m) => m.id === movieId) ?? null;
 
   const preset = movieDefaultsFor(meta.roots.data ?? [], meta.profiles.data ?? [], movieDefaults);
+  // Una colección que ya tiene sus ajustes en Radarr manda; si aún no los tiene, valen los de Ajustes → Películas.
+  const configured = !!c.qualityProfileId;
   const addOptions = {
     qualityProfileId: c.qualityProfileId || preset.qualityProfileId || 0,
     rootFolderPath: trimSlash(c.rootFolderPath) || trimSlash(preset.rootFolderPath),
-    minimumAvailability: c.minimumAvailability ?? "released",
-    search: c.searchOnAdd,
+    minimumAvailability: configured ? (c.minimumAvailability ?? preset.minimumAvailability) : preset.minimumAvailability,
+    search: configured ? c.searchOnAdd : preset.searchMode === "auto",
   };
-  const add = async (list: CollectionMovie[]) => {
-    if (!addOptions.rootFolderPath || !addOptions.qualityProfileId) {
-      await run(() => Promise.reject(new Error(t.collections.noRoot)));
-      return;
-    }
+  // Antes de añadir se eligen las opciones, con los ajustes de la colección como punto de partida.
+  const add = async (list: CollectionMovie[], o: AddOptionsChoice) => {
+    const options = {
+      qualityProfileId: o.qualityProfileId,
+      rootFolderPath: o.rootFolderPath,
+      minimumAvailability: o.minimumAvailability ?? addOptions.minimumAvailability,
+      search: o.search ?? addOptions.search,
+    };
     setBusy(true);
     try {
-      await run(
+      const ok = await run(
         async () => {
-          for (const m of list) await radarr.addCollectionMovie(m, addOptions);
+          for (const m of list) await radarr.addCollectionMovie(m, options);
         },
         list.length === 1 ? t.collections.addedOne(list[0].title) : t.collections.addedMany(list.length),
       );
+      if (ok) setToAdd(null);
     } finally {
       setBusy(false);
     }
   };
+  const single = toAdd?.length === 1 ? toAdd[0] : null;
 
   return (
     <>
@@ -260,7 +269,7 @@ export function CollectionDetail({ collection: c, library, onClose }: { collecti
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {t.collections.refresh}
               </button>
               {missing.length > 0 && (
-                <button className="btn-primary" disabled={busy} onClick={() => add(missing)}>
+                <button className="btn-primary" disabled={busy} onClick={() => setToAdd(missing)}>
                   <Plus className="h-4 w-4" aria-hidden /> {t.collections.addMissing(missing.length)}
                 </button>
               )}
@@ -269,13 +278,31 @@ export function CollectionDetail({ collection: c, library, onClose }: { collecti
               {movies.map((m) => {
                 const mine = byTmdb.get(m.tmdbId);
                 return (
-                  <MovieTile key={m.tmdbId} m={m} owned={mine} busy={busy} onOpen={() => mine && setMovieId(mine.id)} onAdd={() => add([m])} />
+                  <MovieTile key={m.tmdbId} m={m} owned={mine} busy={busy} onOpen={() => mine && setMovieId(mine.id)} onAdd={() => setToAdd([m])} />
                 );
               })}
             </div>
           </section>
         </div>
       </Dialog>
+      <AddOptionsDialog
+        open={!!toAdd}
+        service="radarr"
+        dialogTitle={single ? t.collections.addTitle : t.collections.addManyTitle(toAdd?.length ?? 0)}
+        itemTitle={single?.title ?? c.title}
+        year={single?.year || undefined}
+        poster={single ? posterUrl("radarr", { images: single.images }) : posterUrl("radarr", { images: c.images })}
+        hint={single ? t.collections.addHint : t.collections.addManyHint((toAdd ?? []).map((m) => m.title).join(", "))}
+        profiles={meta.profiles.data ?? []}
+        roots={meta.roots.data ?? []}
+        defaults={addOptions}
+        withAvailability
+        withSearch
+        confirmLabel={t.collections.addConfirm(toAdd?.length ?? 1)}
+        busy={busy}
+        onCancel={() => setToAdd(null)}
+        onConfirm={(o) => toAdd && void add(toAdd, o)}
+      />
       <MovieDetail movie={owned} onClose={() => setMovieId(null)} />
     </>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Plus, Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { toast } from "@/lib/toast";
 import { Dialog } from "@/components/Dialog";
 import { Empty, Segmented, Spinner } from "@/components/ui";
@@ -45,7 +45,6 @@ export function AddMediaDialog<T>({
   onPick,
   manualHint,
   onAdd,
-  onQuickAdd,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -55,14 +54,12 @@ export function AddMediaDialog<T>({
   profiles: QualityProfile[];
   rootFolders: RootFolder[];
   extra?: ReactNode;
-  /** Perfil y carpeta a preseleccionar; se aplican al elegir un resultado y cada vez que cambian. */
-  preset?: Partial<Pick<AddOptions, "qualityProfileId" | "rootFolderPath">>;
+  /** Perfil, carpeta y búsqueda a preseleccionar; se aplican al elegir un resultado y cada vez que cambian. */
+  preset?: Partial<Pick<AddOptions, "qualityProfileId" | "rootFolderPath" | "searchMode">>;
   onPick?: (r: T) => void;
   /** Texto bajo el selector cuando se elige búsqueda manual. */
   manualHint: string;
   onAdd: (r: T, o: AddOptions) => Promise<void>;
-  /** Añadido rápido desde la lista (sin cerrar el diálogo). Recibe el último perfil/carpeta usados y búsqueda automática. */
-  onQuickAdd?: (r: T, o: AddOptions) => Promise<void>;
 }) {
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<T[] | null>(null);
@@ -72,8 +69,6 @@ export function AddMediaDialog<T>({
   const [root, setRoot] = useState("");
   const [searchMode, setSearchMode] = useState<AddSearchMode>("auto");
   const [busy, setBusy] = useState(false);
-  const [quickBusy, setQuickBusy] = useState<Set<number>>(new Set());
-  const [quickDone, setQuickDone] = useState<Set<number>>(new Set());
 
   useEffect(() => {
     if (profileId === "" && profiles[0]) setProfileId(profiles[0].id);
@@ -82,18 +77,18 @@ export function AddMediaDialog<T>({
 
   const presetProfile = preset?.qualityProfileId;
   const presetRoot = preset?.rootFolderPath;
+  const presetSearch = preset?.searchMode ?? "auto";
   useEffect(() => {
     if (presetProfile != null) setProfileId(presetProfile);
     if (presetRoot) setRoot(presetRoot);
-  }, [picked, presetProfile, presetRoot]);
+    setSearchMode(presetSearch);
+  }, [picked, presetProfile, presetRoot, presetSearch]);
 
   useEffect(() => {
     if (!open) {
       setPicked(null);
       setResults(null);
       setTerm("");
-      setQuickBusy(new Set());
-      setQuickDone(new Set());
       requestId.current++;
       lastQuery.current = "";
     }
@@ -150,23 +145,10 @@ export function AddMediaDialog<T>({
     }
   }
 
-  async function quickAdd(r: T) {
-    const key = toItem(r).key;
-    if (!onQuickAdd || profileId === "" || !root || quickBusy.has(key)) return;
-    setQuickBusy((s) => new Set(s).add(key));
-    try {
-      await onQuickAdd(r, { qualityProfileId: profileId, rootFolderPath: root, search: true, searchMode: "auto" });
-      setQuickDone((s) => new Set(s).add(key));
-      toast.success(t.library.added(toItem(r).title));
-    } catch (err) {
-      toast.error(errorMessage(err));
-    } finally {
-      setQuickBusy((s) => {
-        const n = new Set(s);
-        n.delete(key);
-        return n;
-      });
-    }
+  // Elegir un resultado (o su botón "Añadir") abre siempre las opciones antes de añadir.
+  function pick(r: T) {
+    onPick?.(r);
+    setPicked(r);
   }
 
   const p = picked ? toItem(picked) : null;
@@ -195,17 +177,12 @@ export function AddMediaDialog<T>({
           <div className="flex flex-col gap-2">
             {results?.map((r) => {
               const it = toItem(r);
-              const done = quickDone.has(it.key);
-              const exists = it.exists || done;
-              const loading = quickBusy.has(it.key);
+              const exists = it.exists;
               return (
                 <div key={it.key} className="flex items-start gap-2 rounded-lg hover:bg-surface-2">
                   <button
                     disabled={exists}
-                    onClick={() => {
-                      onPick?.(r);
-                      setPicked(r);
-                    }}
+                    onClick={() => pick(r)}
                     className="flex min-w-0 flex-1 gap-3 rounded-lg p-2 text-left disabled:opacity-50"
                   >
                     <Poster src={it.poster} title={it.title} className="w-14 shrink-0" />
@@ -218,16 +195,15 @@ export function AddMediaDialog<T>({
                       <p className="mt-1 line-clamp-2 text-xs text-muted">{it.overview}</p>
                     </div>
                   </button>
-                  {onQuickAdd && !it.exists && (
+                  {!exists && (
                     <button
                       type="button"
                       className="btn-primary mr-2 mt-2 shrink-0 px-2.5 py-1.5 text-xs"
-                      disabled={done || loading || profileId === "" || !root}
-                      onClick={() => void quickAdd(r)}
+                      onClick={() => pick(r)}
                       title={`${t.common.add} ${it.title}`}
                     >
-                      {loading ? <Spinner className="h-3.5 w-3.5 text-current" /> : done ? <Check className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-                      {done ? t.common.added : t.common.add}
+                      <Plus className="h-3.5 w-3.5" />
+                      {t.common.add}
                     </button>
                   )}
                 </div>

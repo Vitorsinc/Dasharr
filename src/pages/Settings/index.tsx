@@ -12,7 +12,7 @@ import { t } from "@/i18n/es";
 import { isApiError, SERVICE_KINDS, type ServiceKind } from "@/lib/types";
 import { useIsConfigured, useSettings } from "@/hooks/useSettings";
 import { SERVICES_SETTINGS_PATH, serviceSettingsPath } from "@/lib/settingsPaths";
-import { isManageable, manageTabs } from "@/pages/Manage";
+import { isManageable, manageTabsFor } from "@/pages/Manage";
 import radarrLogo from "@/assets/services/radarr.svg";
 import sonarrLogo from "@/assets/services/sonarr.svg";
 import prowlarrLogo from "@/assets/services/prowlarr.svg";
@@ -22,11 +22,21 @@ import tracearrLogo from "@/assets/services/tracearr.svg";
 import plexLogo from "@/assets/services/plex.svg";
 import seerrLogo from "@/assets/services/seerr.svg";
 import beszelLogo from "@/assets/services/beszel.svg";
+import amuleLogo from "@/assets/services/amule.svg";
 import { useConnectionStates } from "@/hooks/useConnectionStates";
 import { faClearQueue } from "@/api/filmaffinity";
 import { lbClearQueue } from "@/api/letterboxd";
 import { RatingIcon, ratingName } from "@/components/media/RatingBadges";
-import { RATING_SOURCES, SERVER_FIELDS, usePrefs, type RatingSource, type ServerField, type Theme } from "@/hooks/usePrefs";
+import {
+  RATING_SOURCES,
+  SERVER_FIELDS,
+  usePrefs,
+  type LibraryDefaults,
+  type RatingSource,
+  type SearchOnAdd,
+  type ServerField,
+  type Theme,
+} from "@/hooks/usePrefs";
 import { ServiceForm } from "./ServiceForm";
 import { GoogleSync } from "./GoogleSync";
 import { parseConfigFile } from "@/lib/importConfig";
@@ -39,7 +49,10 @@ import { versionLabel } from "@/lib/version";
 import { errorMessage } from "@/lib/errors";
 import { settingsKey } from "@/hooks/useSettings";
 import { useRadarrMeta, useSonarrMeta } from "@/hooks/useArr";
-import { defaultsFor, movieDefaultsFor, type SeriesKind } from "@/lib/anime";
+import { AVAILABILITIES, defaultsFor, movieDefaultsFor, type SeriesKind } from "@/lib/anime";
+import type { QualityProfile, RootFolder } from "@/api/arr";
+import type { MinimumAvailability } from "@/api/radarr";
+import type { MonitorOption } from "@/api/sonarr";
 import { LogsPanel } from "@/pages/Logs";
 import { cn } from "@/lib/cn";
 import { useTracearrUsers } from "@/hooks/useTracearr";
@@ -255,6 +268,75 @@ function RatingsSettings() {
   );
 }
 
+/** Un bloque de valores por defecto al añadir: carpeta, perfil y los extras de cada servicio (`children`) y la búsqueda. */
+function AddDefaultsCard({
+  name,
+  roots,
+  profiles,
+  value,
+  onChange,
+  children,
+}: {
+  name: string;
+  roots: RootFolder[];
+  profiles: QualityProfile[];
+  value: { rootFolderPath?: string; qualityProfileId?: number; searchMode: SearchOnAdd };
+  onChange: (patch: Partial<LibraryDefaults>) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <section className="card flex flex-col gap-4 p-4" aria-label={`${t.settings.addDefaults} ${name}`}>
+      <h3 className="text-sm font-semibold">{name}</h3>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label>
+          <span className="label">{t.library.rootFolder}</span>
+          <select
+            className="input"
+            aria-label={`${t.library.rootFolder} ${name}`}
+            value={value.rootFolderPath}
+            onChange={(e) => onChange({ rootFolderPath: e.target.value })}
+          >
+            {roots.map((r) => (
+              <option key={r.id} value={r.path}>
+                {r.path}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="label">{t.library.qualityProfile}</span>
+          <select
+            className="input"
+            aria-label={`${t.library.qualityProfile} ${name}`}
+            value={value.qualityProfileId}
+            onChange={(e) => onChange({ qualityProfileId: Number(e.target.value) })}
+          >
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {children}
+        <div>
+          <span className="label">{t.library.searchOnAdd}</span>
+          <Segmented<SearchOnAdd>
+            label={`${t.library.searchOnAdd} ${name}`}
+            value={value.searchMode}
+            onChange={(searchMode) => onChange({ searchMode })}
+            options={[
+              { value: "none", label: t.library.addNoSearch },
+              { value: "auto", label: t.library.searchAuto },
+              { value: "manual", label: t.releases.manual },
+            ]}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function MovieDefaults() {
   const meta = useRadarrMeta();
   const [prefs, setPrefs] = usePrefs();
@@ -265,34 +347,27 @@ function MovieDefaults() {
   if (meta.roots.isLoading || meta.profiles.isLoading) return <Loading />;
   if (!roots.length || !profiles.length) return null;
   const d = movieDefaultsFor(roots, profiles, prefs.movieDefaults);
-  const set = (patch: { rootFolderPath?: string; qualityProfileId?: number }) => setPrefs({ movieDefaults: { ...d, ...patch } });
   const name = t.nav.movies;
   return (
-    <section className="card divide-y divide-border" aria-label={t.settings.movieDefaults}>
-      <div className="flex flex-wrap items-center gap-4 p-4">
-        <span className="w-20 text-sm font-medium">{name}</span>
-        <label className="flex-1">
-          <span className="label">{t.library.rootFolder}</span>
-          <select className="input" aria-label={`${t.library.rootFolder} ${name}`} value={d.rootFolderPath} onChange={(e) => set({ rootFolderPath: e.target.value })}>
-            {roots.map((r) => (
-              <option key={r.id} value={r.path}>
-                {r.path}
+    <div className="flex flex-col gap-3" role="group" aria-label={t.settings.movieDefaults}>
+      <AddDefaultsCard name={name} roots={roots} profiles={profiles} value={d} onChange={(patch) => setPrefs({ movieDefaults: { ...d, ...patch } })}>
+        <label>
+          <span className="label">{t.editMedia.minimumAvailability}</span>
+          <select
+            className="input"
+            aria-label={`${t.editMedia.minimumAvailability} ${name}`}
+            value={d.minimumAvailability}
+            onChange={(e) => setPrefs({ movieDefaults: { ...d, minimumAvailability: e.target.value as MinimumAvailability } })}
+          >
+            {AVAILABILITIES.map((a) => (
+              <option key={a} value={a}>
+                {t.editMedia.availability[a]}
               </option>
             ))}
           </select>
         </label>
-        <label className="flex-1">
-          <span className="label">{t.library.qualityProfile}</span>
-          <select className="input" aria-label={`${t.library.qualityProfile} ${name}`} value={d.qualityProfileId} onChange={(e) => set({ qualityProfileId: Number(e.target.value) })}>
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
-    </section>
+      </AddDefaultsCard>
+    </div>
   );
 }
 
@@ -305,7 +380,7 @@ function SeriesDefaults() {
     return <section className="card p-4 text-sm text-muted">{t.settings.seriesDefaultsNeedSonarr}</section>;
   if (meta.roots.isLoading || meta.profiles.isLoading) return <Loading />;
   if (!roots.length || !profiles.length) return null;
-  const set = (kind: SeriesKind, patch: { rootFolderPath?: string; qualityProfileId?: number }) =>
+  const set = (kind: SeriesKind, patch: Partial<LibraryDefaults>) =>
     setPrefs({
       seriesDefaults: {
         ...prefs.seriesDefaults,
@@ -313,47 +388,29 @@ function SeriesDefaults() {
       },
     });
   return (
-    <section className="card divide-y divide-border" aria-label={t.settings.seriesDefaults}>
+    <div className="grid gap-3 lg:grid-cols-2" role="group" aria-label={t.settings.seriesDefaults}>
       {(["series", "anime"] as const).map((kind) => {
         const d = defaultsFor(kind, roots, profiles, prefs.seriesDefaults[kind]);
         const name = kind === "anime" ? t.nav.anime : t.nav.series;
         return (
-          <div key={kind} className="flex flex-wrap items-center gap-4 p-4">
-            <span className="w-20 text-sm font-medium">{name}</span>
-            <label className="flex-1">
-              <span className="label">{t.library.rootFolder}</span>
+          <AddDefaultsCard key={kind} name={name} roots={roots} profiles={profiles} value={d} onChange={(patch) => set(kind, patch)}>
+            <label>
+              <span className="label">{t.library.monitor}</span>
               <select
                 className="input"
-                aria-label={`${t.library.rootFolder} ${name}`}
-                value={d.rootFolderPath}
-                onChange={(e) => set(kind, { rootFolderPath: e.target.value })}
+                aria-label={`${t.library.monitor} ${name}`}
+                value={d.monitor}
+                onChange={(e) => set(kind, { monitor: e.target.value as MonitorOption })}
               >
-                {roots.map((r) => (
-                  <option key={r.id} value={r.path}>
-                    {r.path}
-                  </option>
-                ))}
+                <option value="all">{t.library.monitorAll}</option>
+                <option value="future">{t.library.monitorFuture}</option>
+                <option value="latestSeason">{t.library.monitorLatest}</option>
               </select>
             </label>
-            <label className="flex-1">
-              <span className="label">{t.library.qualityProfile}</span>
-              <select
-                className="input"
-                aria-label={`${t.library.qualityProfile} ${name}`}
-                value={d.qualityProfileId}
-                onChange={(e) => set(kind, { qualityProfileId: Number(e.target.value) })}
-              >
-                {profiles.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          </AddDefaultsCard>
         );
       })}
-    </section>
+    </div>
   );
 }
 
@@ -499,6 +556,7 @@ const serviceLogos: Record<ServiceKind, string> = {
   plex: plexLogo,
   seerr: seerrLogo,
   beszel: beszelLogo,
+  amule: amuleLogo,
 };
 
 const serviceTabs = SERVICE_KINDS.map((s) => ({ id: s, label: t.services[s], logo: serviceLogos[s] }));
@@ -516,10 +574,11 @@ function Services() {
   if (!service) return <Navigate to={SERVICES_BASE} replace />;
 
   const manageable = isManageable(service);
-  const manage = section ? manageTabs.find((x) => x.id === section) : undefined;
+  const manageList = manageable ? manageTabsFor(service) : [];
+  const manage = section ? manageList.find((x) => x.id === section) : undefined;
   // Secciones que no existen, o gestión de un servicio sin configurar: a su pestaña de conexión.
   if (section && (!manageable || !manage || configured === false)) return <Navigate to={serviceSettingsPath(service)} replace />;
-  const subTabs = manageable && configured ? [{ id: CONNECTION, label: t.manage.tabs.connection, icon: Plug }, ...manageTabs] : [];
+  const subTabs = manageable && configured ? [{ id: CONNECTION, label: t.manage.tabs.connection, icon: Plug }, ...manageList] : [];
 
   return (
     <Section title={t.settings.servicesTitle} hint={t.settings.autoSwitch}>
@@ -560,10 +619,10 @@ const tabs: { id: string; label: string; icon: LucideIcon; wide?: boolean; rende
         <Section title={t.myWatch.settingsTitle} hint={t.myWatch.settingsHint}>
           <MyPlexUser />
         </Section>
-        <Section title={t.settings.seriesDefaults} hint={t.settings.seriesDefaultsHint}>
+        <Section title={t.settings.seriesDefaults} hint={`${t.settings.seriesAddHint} ${t.settings.addDefaultsFreeleech}`}>
           <SeriesDefaults />
         </Section>
-        <Section title={t.settings.movieDefaults} hint={t.settings.movieDefaultsHint}>
+        <Section title={t.settings.movieDefaults} hint={`${t.settings.movieAddHint} ${t.settings.addDefaultsFreeleech}`}>
           <MovieDefaults />
         </Section>
         <Section title={t.settings.ratings} hint={t.settings.ratingsHint}>

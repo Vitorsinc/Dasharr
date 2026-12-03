@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { t } from "@/i18n/es";
 import type { LibState, Scores } from "./library";
 import { RatingBadges } from "./RatingBadges";
+import { useContextMenu, type MenuEntry } from "@/components/ContextMenu";
 import { MonitorRibbon, PosterMonitorToggle, ribbonLabel, type RibbonState } from "./MonitorToggle";
 
 export function Poster({ src, title, className }: { src?: string; title: string; className?: string }) {
@@ -36,6 +37,7 @@ export function PosterCard({
   downloading,
   ribbonState,
   onToggleMonitor,
+  menu,
 }: {
   title: string;
   subtitle?: string;
@@ -56,7 +58,10 @@ export function PosterCard({
   ribbonState?: RibbonState;
   /** Si se pasa, la cinta se puede pulsar para monitorizar o dejar de monitorizar sin abrir la ficha. */
   onToggleMonitor?: () => void;
+  /** Acciones del menú contextual (clic derecho / pulsación larga). */
+  menu?: () => MenuEntry[];
 }) {
+  const ctx = useContextMenu(() => menu?.() ?? [], title);
   const selecting = selected !== undefined;
   const isMonitored = monitored ?? state !== "unmonitored";
   const ribbon: RibbonState | null = !state
@@ -65,7 +70,7 @@ export function PosterCard({
       ? "downloading"
       : (ribbonState ?? (state === "unmonitored" ? "none" : state));
   return (
-    <div className="group relative flex flex-col gap-2">
+    <div {...ctx} className="group relative flex flex-col gap-2">
       <button onClick={onClick} className="group/card flex flex-col gap-2 text-left outline-none" aria-label={title} aria-pressed={selected}>
       <div className="relative transition-transform duration-200 group-hover:-translate-y-0.5 group-focus-visible/card:ring-2 group-focus-visible/card:ring-accent rounded-lg">
         <Poster src={poster} title={title} className="shadow-sm group-hover:shadow-lg" />

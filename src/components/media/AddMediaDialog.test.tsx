@@ -52,3 +52,33 @@ describe("AddMediaDialog búsqueda en vivo", () => {
     expect(screen.queryAllByText("Alien viejo")).toHaveLength(0);
   });
 });
+
+describe("AddMediaDialog añadir desde la lista", () => {
+  it("el botón Añadir de un resultado abre las opciones en vez de añadir sin preguntar", async () => {
+    const onAdd = vi.fn(async () => {});
+    const onPick = vi.fn();
+    render(
+      <AddMediaDialog<R>
+        open
+        onOpenChange={() => {}}
+        title="Añadir"
+        lookup={async () => [{ id: 1, title: "Dune" }]}
+        toItem={(r) => ({ key: r.id, title: r.title, exists: false })}
+        profiles={[{ id: 4, name: "HD-1080p" } as never]}
+        rootFolders={[{ id: 1, path: "/movies" } as never]}
+        preset={{ qualityProfileId: 4, rootFolderPath: "/movies" }}
+        onPick={onPick}
+        manualHint=""
+        onAdd={onAdd}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(t.library.lookupPlaceholder), { target: { value: "Dune" } });
+    fireEvent.click(await screen.findByTitle(`${t.common.add} Dune`));
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(onPick).toHaveBeenCalledWith({ id: 1, title: "Dune" });
+    expect(screen.getByRole("combobox", { name: t.library.qualityProfile })).toHaveValue("4");
+    expect(screen.getByRole("combobox", { name: t.library.rootFolder })).toHaveValue("/movies");
+    fireEvent.click(screen.getByRole("button", { name: t.common.add }));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith({ id: 1, title: "Dune" }, expect.objectContaining({ qualityProfileId: 4, rootFolderPath: "/movies" })));
+  });
+});

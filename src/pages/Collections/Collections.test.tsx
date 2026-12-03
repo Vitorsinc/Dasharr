@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockBackend, renderApp } from "@/test/utils";
 
@@ -83,6 +83,13 @@ test("añade la que falta con los ajustes de la colección", async () => {
   expect(within(dialog).getByRole("button", { name: "Dune (2021)" })).toBeInTheDocument();
   expect(within(dialog).getByText("Excluida")).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Añadir las que faltan (1)" }));
+  // Antes de añadir se ven las opciones, con los ajustes de la colección por defecto.
+  const options = await screen.findByRole("dialog", { name: "Añadir a Radarr" });
+  expect(calls.filter((c) => c.method === "POST" && c.path === "/api/v3/movie")).toHaveLength(0);
+  expect(within(options).getByRole("combobox", { name: "Perfil de calidad" })).toHaveValue("4");
+  expect(within(options).getByRole("combobox", { name: "Carpeta raíz" })).toHaveValue("/movies");
+  await userEvent.click(within(options).getByRole("button", { name: "Añadir" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Añadir a Radarr" })).not.toBeInTheDocument());
   const posts = calls.filter((c) => c.method === "POST" && c.path === "/api/v3/movie");
   expect(posts).toHaveLength(1);
   expect(posts[0].body.value).toMatchObject({
@@ -93,6 +100,33 @@ test("añade la que falta con los ajustes de la colección", async () => {
     minimumAvailability: "released",
     monitored: true,
     addOptions: { searchForMovie: true },
+  });
+});
+
+test("añadir una película deja elegir perfil y búsqueda antes de añadirla", async () => {
+  const calls = backend();
+  renderApp("/colecciones");
+  await userEvent.click(await screen.findByRole("button", { name: "Dune - Colección" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Añadir Dune: Parte dos" }));
+  const options = await screen.findByRole("dialog", { name: "Añadir a Radarr" });
+  await userEvent.selectOptions(within(options).getByRole("combobox", { name: "Perfil de calidad" }), "5");
+  await userEvent.click(within(options).getByRole("tab", { name: "No buscar" }));
+  await userEvent.click(within(options).getByRole("button", { name: "Cancelar" }));
+  expect(calls.filter((c) => c.method === "POST" && c.path === "/api/v3/movie")).toHaveLength(0);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Añadir Dune: Parte dos" }));
+  const again = await screen.findByRole("dialog", { name: "Añadir a Radarr" });
+  // Al volver a abrirlo vuelve a los ajustes de la colección.
+  expect(within(again).getByRole("combobox", { name: "Perfil de calidad" })).toHaveValue("4");
+  await userEvent.selectOptions(within(again).getByRole("combobox", { name: "Perfil de calidad" }), "5");
+  await userEvent.click(within(again).getByRole("tab", { name: "No buscar" }));
+  await userEvent.click(within(again).getByRole("button", { name: "Añadir" }));
+  await waitFor(() => expect(calls.filter((c) => c.method === "POST" && c.path === "/api/v3/movie")).toHaveLength(1));
+  expect(calls.find((c) => c.method === "POST" && c.path === "/api/v3/movie").body.value).toMatchObject({
+    tmdbId: 20,
+    qualityProfileId: 5,
+    rootFolderPath: "/movies",
+    addOptions: { searchForMovie: false },
   });
 });
 
