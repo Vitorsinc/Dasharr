@@ -130,7 +130,7 @@ export function watchLabel(w: MyWatch): string {
 }
 
 /** Esquina con ✓ si lo has visto entero; si lo has empezado, barra fina en el borde inferior del póster. */
-function WatchMark({ watch }: { watch: MyWatch }) {
+export function WatchMark({ watch }: { watch: MyWatch }) {
   const label = watchLabel(watch);
   // `dark`: el ámbar de Plex del tema oscuro se lee bien sobre cualquier póster, también con el tema claro.
   if (watch.state === "watched")

@@ -10,7 +10,7 @@ import { t } from "@/i18n/es";
 export const googleStatusKey = ["google-status"] as const;
 
 /** Preferencias que son de cada dispositivo (dependen de la pantalla) y no viajan. */
-const DEVICE_PREFS: (keyof Prefs)[] = ["sidebarCollapsed", "downloadColumns", "googlePromptSeen"];
+const DEVICE_PREFS: (keyof Prefs)[] = ["sidebarCollapsed", "downloadColumns", "googlePromptSeen", "libraryView"];
 
 export function syncedPrefs(prefs: Prefs = getPrefs()): Partial<Prefs> {
   const out: Partial<Prefs> = { ...prefs };

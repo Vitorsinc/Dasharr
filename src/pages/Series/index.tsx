@@ -1,6 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckSquare, Eye, EyeOff, FolderSearch, Info, Pencil, Plus, RefreshCw, Search, TextCursorInput, Trash2 } from "lucide-react";
+import {
+  CheckSquare,
+  Download,
+  Eye,
+  EyeOff,
+  FolderSearch,
+  Info,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  TextCursorInput,
+  Trash2,
+} from "lucide-react";
 import type { MenuEntry } from "@/components/ContextMenu";
 import { Page } from "@/components/Page";
 import { ErrorPanel, NotConfigured } from "@/components/ErrorPanel";
@@ -8,6 +21,8 @@ import { Empty, Loading, Segmented } from "@/components/ui";
 import { AddMediaDialog } from "@/components/media/AddMediaDialog";
 import { LibraryToolbar } from "@/components/media/LibraryToolbar";
 import { PosterCard, PosterGrid } from "@/components/media/PosterCard";
+import { AddFab, Chip, formatRuntime, mainScore, MediaList, MediaRow, MissingChip } from "@/components/media/MediaList";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { seriesRibbon } from "@/components/media/MonitorToggle";
 import { QueueList } from "@/components/media/QueueList";
 import { usePersistedSort } from "@/hooks/usePersistedSort";
@@ -25,12 +40,12 @@ import {
 } from "@/components/media/library";
 import { useMyWatchedShows } from "@/hooks/useMyWatched";
 import { arrScores, visibleScores } from "@/components/media/RatingBadges";
-import { posterUrl, type ReleaseQuery, type WantedKind } from "@/api/arr";
+import { posterUrl, rowFanartUrl, type ReleaseQuery, type WantedKind } from "@/api/arr";
 import { WantedList } from "@/components/media/WantedList";
 import { ReleaseSearchDialog } from "@/components/media/ReleaseSearchDialog";
 import { toast } from "@/lib/toast";
 import { errorMessage } from "@/lib/errors";
-import { formatDate } from "@/lib/format";
+import { formatBytes, formatDate } from "@/lib/format";
 import { faKey, seriesItem } from "@/api/filmaffinity";
 import { sonarr, type MonitorOption, type Series, type SeriesType } from "@/api/sonarr";
 import { deleteWithTorrents } from "@/api/mediaTorrents";
@@ -88,7 +103,9 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
   const [adding, setAdding] = useState(false);
   const [monitor, setMonitor] = useState<MonitorOption>("all");
   const [seriesType, setSeriesType] = useState<SeriesType>(typeForKind(kind));
-  const [{ seriesDefaults, hiddenRatings }] = usePrefs();
+  const [{ seriesDefaults, hiddenRatings, libraryView }, setPrefs] = usePrefs();
+  const narrow = useIsNarrow();
+  const asList = narrow && libraryView === "list";
   const title = kind === "anime" ? t.nav.anime : t.nav.series;
   const addLabel = kind === "anime" ? t.library.addAnime : t.library.addSeries;
 
@@ -124,7 +141,8 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
   const base = useMemo(() => mine.map((s) => ({ ...s, ...seriesLibFlags(s) })), [mine]);
   // FilmAffinity se pide en el orden en que se ve la lista (o por título al ordenar por nota).
   const faItems = useMemo(
-    () => (tab === "library" && showFa ? filterSort(base, { query, filter, tag: activeTag, sort: fetchOrder(activeSort) }).map(seriesItem) : []),
+    () =>
+      tab === "library" && showFa ? filterSort(base, { query, filter, tag: activeTag, sort: fetchOrder(activeSort) }).map(seriesItem) : [],
     [base, tab, showFa, query, filter, activeTag, activeSort],
   );
   const ratings = useFaRatings(faItems);
@@ -133,7 +151,10 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
       filterSort(
         base.map((s) => ({
           ...s,
-          scores: visibleScores({ ...arrScores({ tvdb: s.ratings }), filmaffinity: ratings[faKey(seriesItem(s))]?.rating ?? undefined }, hiddenRatings),
+          scores: visibleScores(
+            { ...arrScores({ tvdb: s.ratings }), filmaffinity: ratings[faKey(seriesItem(s))]?.rating ?? undefined },
+            hiddenRatings,
+          ),
           watch: myWatched?.get({ tvdbId: s.tvdbId, tmdbId: s.tmdbId, imdbId: s.imdbId }),
         })),
         { query, filter, tag: activeTag, sort: activeSort },
@@ -154,12 +175,23 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
             label: s.monitored ? t.library.monitorOff : t.library.monitorOn,
             icon: s.monitored ? EyeOff : Eye,
             onSelect: () =>
-              run(() => sonarr.editSeries([s.id], { monitored: !s.monitored }), s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel),
+              run(
+                () => sonarr.editSeries([s.id], { monitored: !s.monitored }),
+                s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel,
+              ),
           },
           "-",
           { label: t.editMedia.edit, icon: Pencil, onSelect: () => openDetail(s.id, "edit") },
-          { label: t.seriesTools.refresh, icon: RefreshCw, onSelect: () => run(() => sonarr.refreshSeries(s.id), t.seriesTools.refreshStarted) },
-          { label: t.seriesTools.rescan, icon: FolderSearch, onSelect: () => run(() => sonarr.rescanSeries(s.id), t.seriesTools.rescanStarted) },
+          {
+            label: t.seriesTools.refresh,
+            icon: RefreshCw,
+            onSelect: () => run(() => sonarr.refreshSeries(s.id), t.seriesTools.refreshStarted),
+          },
+          {
+            label: t.seriesTools.rescan,
+            icon: FolderSearch,
+            onSelect: () => run(() => sonarr.rescanSeries(s.id), t.seriesTools.rescanStarted),
+          },
           { label: t.seriesTools.rename, icon: TextCursorInput, onSelect: () => openDetail(s.id, "rename") },
           "-",
           {
@@ -174,6 +206,37 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
           { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => openDetail(s.id, "delete") },
         ];
   const downloadingIds = useMemo(() => new Set((queue.data ?? []).map((r) => r.seriesId)), [queue.data]);
+  const profileName = useMemo(() => new Map((Array.isArray(meta.profiles.data) ? meta.profiles.data : []).map((p) => [p.id, p.name])), [meta.profiles.data]);
+  const toggleMonitor = (s: Series) =>
+    run(() => sonarr.editSeries([s.id], { monitored: !s.monitored }), s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel);
+  /** Etiquetas de estado de una fila de la lista: episodios con archivo, descarga o «Falta», emisión y perfil. */
+  const seriesChips = (s: Series) => {
+    const have = s.statistics?.episodeFileCount ?? 0;
+    const total = s.statistics?.episodeCount ?? 0;
+    const size = s.statistics?.sizeOnDisk;
+    const profile = s.qualityProfileId != null ? profileName.get(s.qualityProfileId) : undefined;
+    const eps = t.library.episodes(have, total);
+    return (
+      <>
+        {downloadingIds.has(s.id) && (
+          <Chip tone="info" icon={Download}>
+            {t.library.downloading}
+          </Chip>
+        )}
+        {total > 0 && have >= total ? (
+          <Chip tone="success" icon={Download}>
+            {[eps, size ? formatBytes(size) : null].filter(Boolean).join(" · ")}
+          </Chip>
+        ) : have > 0 ? (
+          <Chip tone="warning">{eps}</Chip>
+        ) : total > 0 && s.monitored ? (
+          <MissingChip onSearch={() => run(() => sonarr.searchSeries(s.id), t.library.searchStarted)} />
+        ) : null}
+        {s.status === "continuing" || s.status === "upcoming" ? <Chip tone="cinema">{t.detail.seriesStatus[s.status]}</Chip> : null}
+        {profile && <Chip>{profile}</Chip>}
+      </>
+    );
+  };
 
   if (series.configured === false)
     return (
@@ -196,15 +259,25 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
               { value: "queue", label: t.library.queue },
             ]}
           />
-          <button
-            className="btn-primary"
-            onClick={() => {
-              setSeriesType(typeForKind(kind));
-              setAdding(true);
-            }}
-          >
-            <Plus className="h-4 w-4" /> {addLabel}
-          </button>
+          {narrow ? (
+            <AddFab
+              label={addLabel}
+              onClick={() => {
+                setSeriesType(typeForKind(kind));
+                setAdding(true);
+              }}
+            />
+          ) : (
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setSeriesType(typeForKind(kind));
+                setAdding(true);
+              }}
+            >
+              <Plus className="h-4 w-4" /> {addLabel}
+            </button>
+          )}
         </>
       }
     >
@@ -272,6 +345,8 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
             onSelecting={(v) => (v ? setSelecting(true) : exitSelection())}
             watch={myWatched ? watchFilter : undefined}
             onWatch={setWatchFilter}
+            view={libraryView}
+            onView={(v) => setPrefs({ libraryView: v })}
           />
           {series.isLoading || series.configured === undefined ? (
             <Loading />
@@ -279,6 +354,32 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
             <ErrorPanel service="sonarr" error={series.error} onRetry={() => series.refetch()} />
           ) : items.length === 0 ? (
             <Empty>{t.library.emptyLibrary}</Empty>
+          ) : asList ? (
+            <MediaList
+              items={items}
+              sort={activeSort}
+              render={(s) => (
+                <MediaRow
+                  key={s.id}
+                  title={s.title}
+                  poster={posterUrl("sonarr", s, 250)}
+                  fanart={rowFanartUrl("sonarr", s)}
+                  meta={[
+                    s.year ? String(s.year) : null,
+                    s.statistics?.seasonCount ? t.library.seasons(s.statistics.seasonCount) : null,
+                    s.network || formatRuntime(s.runtime),
+                  ]}
+                  score={mainScore(s.scores, sortSources, activeSort)}
+                  chips={seriesChips(s)}
+                  monitored={s.monitored}
+                  watch={s.watch}
+                  selected={selecting ? picked.has(s.id) : undefined}
+                  onToggleMonitor={() => toggleMonitor(s)}
+                  onClick={() => (selecting ? togglePick(s.id) : setSelectedId(s.id))}
+                  menu={() => seriesMenu(s)}
+                />
+              )}
+            />
           ) : (
             <PosterGrid>
               {items.map((s) => (
@@ -295,7 +396,10 @@ export default function SeriesPage({ kind = "series" }: { kind?: SeriesKind }) {
                   downloading={downloadingIds.has(s.id)}
                   ribbonState={seriesRibbon(s)}
                   onToggleMonitor={() =>
-                    run(() => sonarr.editSeries([s.id], { monitored: !s.monitored }), s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel)
+                    run(
+                      () => sonarr.editSeries([s.id], { monitored: !s.monitored }),
+                      s.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel,
+                    )
                   }
                   onClick={() => (selecting ? togglePick(s.id) : setSelectedId(s.id))}
                   menu={() => seriesMenu(s)}

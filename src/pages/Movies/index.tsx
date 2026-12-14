@@ -1,6 +1,22 @@
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { CheckSquare, Eye, EyeOff, FileX, FolderSearch, Info, Pencil, Plus, RefreshCw, Search, TextCursorInput, Trash2, User } from "lucide-react";
+import {
+  Clapperboard,
+  CheckSquare,
+  Download,
+  Eye,
+  EyeOff,
+  FileX,
+  FolderSearch,
+  Info,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  TextCursorInput,
+  Trash2,
+  User,
+} from "lucide-react";
 import type { MenuEntry } from "@/components/ContextMenu";
 import { Page } from "@/components/Page";
 import { ErrorPanel, NotConfigured } from "@/components/ErrorPanel";
@@ -8,6 +24,8 @@ import { Empty, Loading, Segmented } from "@/components/ui";
 import { AddMediaDialog } from "@/components/media/AddMediaDialog";
 import { LibraryToolbar } from "@/components/media/LibraryToolbar";
 import { PosterCard, PosterGrid } from "@/components/media/PosterCard";
+import { AddFab, Chip, formatRuntime, mainScore, MediaList, MediaRow, MissingChip } from "@/components/media/MediaList";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { QueueList } from "@/components/media/QueueList";
 import { ReleaseSearchDialog } from "@/components/media/ReleaseSearchDialog";
 import { usePersistedSort } from "@/hooks/usePersistedSort";
@@ -25,11 +43,11 @@ import {
 } from "@/components/media/library";
 import { useMyWatchedMovies } from "@/hooks/useMyWatched";
 import { arrScores, visibleScores } from "@/components/media/RatingBadges";
-import { posterUrl, type WantedKind } from "@/api/arr";
+import { posterUrl, rowFanartUrl, type WantedKind } from "@/api/arr";
 import { WantedList } from "@/components/media/WantedList";
 import { toast } from "@/lib/toast";
 import { errorMessage } from "@/lib/errors";
-import { formatDate } from "@/lib/format";
+import { formatBytes, formatDate } from "@/lib/format";
 import { faKey, movieItem } from "@/api/filmaffinity";
 import { movieReleaseDate, radarr, type Movie } from "@/api/radarr";
 import { deleteWithTorrents } from "@/api/mediaTorrents";
@@ -85,7 +103,9 @@ export default function MoviesPage() {
   };
   const [manualFor, setManualFor] = useState<Movie | null>(null);
 
-  const [{ hiddenRatings, movieDefaults }] = usePrefs();
+  const [{ hiddenRatings, movieDefaults, libraryView }, setPrefs] = usePrefs();
+  const narrow = useIsNarrow();
+  const asList = narrow && libraryView === "list";
   const preset = movieDefaultsFor(meta.roots.data ?? [], meta.profiles.data ?? [], movieDefaults);
   const showFa = !hiddenRatings.includes("filmaffinity");
   const showLb = !hiddenRatings.includes("letterboxd");
@@ -138,12 +158,23 @@ export default function MoviesPage() {
             label: m.monitored ? t.library.monitorOff : t.library.monitorOn,
             icon: m.monitored ? EyeOff : Eye,
             onSelect: () =>
-              run(() => radarr.editMovies([m.id], { monitored: !m.monitored }), m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel),
+              run(
+                () => radarr.editMovies([m.id], { monitored: !m.monitored }),
+                m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel,
+              ),
           },
           "-",
           { label: t.editMedia.edit, icon: Pencil, onSelect: () => openDetail(m.id, "edit") },
-          { label: t.seriesTools.refresh, icon: RefreshCw, onSelect: () => run(() => radarr.refreshMovie(m.id), t.movieTools.refreshStarted) },
-          { label: t.seriesTools.rescan, icon: FolderSearch, onSelect: () => run(() => radarr.rescanMovie(m.id), t.seriesTools.rescanStarted) },
+          {
+            label: t.seriesTools.refresh,
+            icon: RefreshCw,
+            onSelect: () => run(() => radarr.refreshMovie(m.id), t.movieTools.refreshStarted),
+          },
+          {
+            label: t.seriesTools.rescan,
+            icon: FolderSearch,
+            onSelect: () => run(() => radarr.rescanMovie(m.id), t.seriesTools.rescanStarted),
+          },
           m.hasFile && { label: t.seriesTools.rename, icon: TextCursorInput, onSelect: () => openDetail(m.id, "rename") },
           "-",
           {
@@ -155,10 +186,52 @@ export default function MoviesPage() {
             },
           },
           "-",
-          m.hasFile && m.movieFile?.id != null && { label: t.seriesTools.deleteFile, icon: FileX, danger: true, onSelect: () => openDetail(m.id, "deleteFile") },
+          m.hasFile &&
+            m.movieFile?.id != null && {
+              label: t.seriesTools.deleteFile,
+              icon: FileX,
+              danger: true,
+              onSelect: () => openDetail(m.id, "deleteFile"),
+            },
           { label: t.common.delete, icon: Trash2, danger: true, onSelect: () => openDetail(m.id, "delete") },
         ];
   const downloadingIds = useMemo(() => new Set((queue.data ?? []).map((r) => r.movieId)), [queue.data]);
+  const profileName = useMemo(() => new Map((Array.isArray(meta.profiles.data) ? meta.profiles.data : []).map((p) => [p.id, p.name])), [meta.profiles.data]);
+  const toggleMonitor = (m: Movie) =>
+    run(() => radarr.editMovies([m.id], { monitored: !m.monitored }), m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel);
+  /** Etiquetas de estado de una fila de la lista: archivo, descarga, estreno o «Falta», y el perfil de calidad. */
+  const movieChips = (m: Movie) => {
+    const profile = m.qualityProfileId != null ? profileName.get(m.qualityProfileId) : undefined;
+    const quality = m.movieFile?.quality?.quality?.name;
+    const size = m.movieFile?.size ?? m.sizeOnDisk;
+    const premiere = m.inCinemas ?? movieReleaseDate(m);
+    return (
+      <>
+        {m.hasFile ? (
+          <Chip tone="success" icon={Download}>
+            {[quality, size ? formatBytes(size) : null].filter(Boolean).join(" · ") || t.library.statusDownloaded}
+          </Chip>
+        ) : downloadingIds.has(m.id) ? (
+          <Chip tone="info" icon={Download}>
+            {t.library.downloading}
+          </Chip>
+        ) : m.status === "announced" ? (
+          <Chip tone="cinema">
+            {premiere
+              ? t.library.announced(new Date(premiere).toLocaleDateString("es-ES", { month: "short", year: "numeric" }))
+              : t.library.announcedNoDate}
+          </Chip>
+        ) : m.status === "inCinemas" && m.isAvailable === false ? (
+          <Chip tone="warning" icon={Clapperboard}>
+            {t.library.inCinemas}
+          </Chip>
+        ) : m.monitored ? (
+          <MissingChip onSearch={() => run(() => radarr.search([m.id]), t.library.searchStarted)} />
+        ) : null}
+        {profile && <Chip>{profile}</Chip>}
+      </>
+    );
+  };
 
   if (movies.configured === false)
     return (
@@ -182,9 +255,13 @@ export default function MoviesPage() {
               { value: "queue", label: t.library.queue },
             ]}
           />
-          <button className="btn-primary" onClick={() => setAdding(true)}>
-            <Plus className="h-4 w-4" /> {t.library.addMovie}
-          </button>
+          {narrow ? (
+            <AddFab label={t.library.addMovie} onClick={() => setAdding(true)} />
+          ) : (
+            <button className="btn-primary" onClick={() => setAdding(true)}>
+              <Plus className="h-4 w-4" /> {t.library.addMovie}
+            </button>
+          )}
         </>
       }
     >
@@ -255,6 +332,8 @@ export default function MoviesPage() {
             onSelecting={(v) => (v ? setSelecting(true) : exitSelection())}
             watch={myWatched ? watchFilter : undefined}
             onWatch={setWatchFilter}
+            view={libraryView}
+            onView={(v) => setPrefs({ libraryView: v })}
           />
           {movies.isLoading || movies.configured === undefined ? (
             <Loading />
@@ -262,6 +341,28 @@ export default function MoviesPage() {
             <ErrorPanel service="radarr" error={movies.error} onRetry={() => movies.refetch()} />
           ) : items.length === 0 ? (
             <Empty>{t.library.emptyLibrary}</Empty>
+          ) : asList ? (
+            <MediaList
+              items={items}
+              sort={activeSort}
+              render={(m) => (
+                <MediaRow
+                  key={m.id}
+                  title={m.title}
+                  poster={posterUrl("radarr", m, 250)}
+                  fanart={rowFanartUrl("radarr", m)}
+                  meta={[m.year ? String(m.year) : null, formatRuntime(m.runtime)]}
+                  score={mainScore(m.scores, sortSources, activeSort)}
+                  chips={movieChips(m)}
+                  monitored={m.monitored}
+                  watch={m.watch}
+                  selected={selecting ? picked.has(m.id) : undefined}
+                  onToggleMonitor={() => toggleMonitor(m)}
+                  onClick={() => (selecting ? togglePick(m.id) : setSelectedId(m.id))}
+                  menu={() => movieMenu(m)}
+                />
+              )}
+            />
           ) : (
             <PosterGrid>
               {items.map((m) => (
@@ -277,7 +378,10 @@ export default function MoviesPage() {
                   monitored={m.monitored}
                   downloading={!m.hasFile && downloadingIds.has(m.id)}
                   onToggleMonitor={() =>
-                    run(() => radarr.editMovies([m.id], { monitored: !m.monitored }), m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel)
+                    run(
+                      () => radarr.editMovies([m.id], { monitored: !m.monitored }),
+                      m.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel,
+                    )
                   }
                   onClick={() => (selecting ? togglePick(m.id) : setSelectedId(m.id))}
                   menu={() => movieMenu(m)}
@@ -315,12 +419,7 @@ export default function MoviesPage() {
           )}
         </>
       )}
-      <MovieDetail
-        key={`${selectedId}:${intent ?? ""}`}
-        movie={selected}
-        intent={intent}
-        onClose={() => openDetail(null)}
-      />
+      <MovieDetail key={`${selectedId}:${intent ?? ""}`} movie={selected} intent={intent} onClose={() => openDetail(null)} />
       <AddMediaDialog<Movie>
         open={adding}
         onOpenChange={setAdding}

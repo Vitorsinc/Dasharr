@@ -100,6 +100,14 @@ export function fanartUrl(service: ArrService, item: { id?: number; images?: Arr
   return coverUrl(service, item, "fanart", 360);
 }
 
+/** Fanart pequeño (la copia de Radarr/Sonarr, no la original) para los fondos de las filas de la biblioteca. */
+export function rowFanartUrl(service: ArrService, item: { id?: number; images?: ArrImage[] }): string | undefined {
+  const img = item.images?.find((i) => i.coverType === "fanart");
+  if (!img) return undefined;
+  if (item.id != null && img.url) return imageUrl(service, `/api/v3/mediacover/${item.id}/fanart-360.jpg`);
+  return img.remoteUrl;
+}
+
 /** Fondo horizontal: el fanart si lo hay; si no, el póster. */
 export function backdropUrl(service: ArrService, item: { id?: number; images?: ArrImage[] }): string | undefined {
   return coverUrl(service, item, "fanart", 360) ?? posterUrl(service, item, 250);

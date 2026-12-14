@@ -17,6 +17,8 @@ export function matchesWatch(state: "watched" | "partial" | undefined, f: WatchF
   if (f === "unseen") return state === undefined;
   return true;
 }
+/** Cómo se ve la biblioteca en el móvil. */
+export type LibraryView = "list" | "grid";
 export type LibState = "downloaded" | "missing" | "unmonitored" | "partial";
 
 export interface LibItem {

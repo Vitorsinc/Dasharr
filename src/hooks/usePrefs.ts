@@ -60,6 +60,8 @@ export interface Prefs {
   hiddenServerFields: ServerField[];
   /** Ya se preguntó al abrir si usar la cuenta de Google (es de cada dispositivo). */
   googlePromptSeen: boolean;
+  /** Biblioteca en el móvil: filas con fanart (lista) o pósters (cuadrícula). */
+  libraryView: "list" | "grid";
 }
 
 const KEY = "dasharr.prefs";
@@ -80,6 +82,7 @@ const DEFAULTS: Prefs = {
   downloadColumns: null,
   hiddenServerFields: [],
   googlePromptSeen: false,
+  libraryView: "list",
 };
 const listeners = new Set<() => void>();
 let cache: Prefs | null = null;
