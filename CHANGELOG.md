@@ -12,6 +12,18 @@ También se puede lanzar a mano en Actions → Release → «Run workflow» indi
 
 ## [Sin publicar]
 
+## [0.10.0] - 2026-12-14
+
+### Añadido
+- Móvil: la biblioteca de Películas, Series y Anime se puede ver en lista (una fila por título con el fanart de
+  fondo y el estado en etiquetas de color) o en cuadrícula de pósters. Se recuerda en cada dispositivo.
+
+### Cambiado
+- Móvil: ficha rediseñada, con el fanart arriba, el póster y el estado encima, y tarjetas para monitorizar, perfil,
+  notas, archivo (calidad, idiomas, códecs, HDR y formatos personalizados) y sinopsis.
+- Móvil: en la búsqueda manual cada release es una tarjeta con el título entero y un botón grande para descargar,
+  y el orden se elige en un desplegable.
+
 ## [0.9.0] - 2026-12-03
 
 ### Añadido
