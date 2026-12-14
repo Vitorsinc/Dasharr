@@ -491,7 +491,7 @@ function MovieReleasesSettings() {
 
 function Updates() {
   const [prefs, setPrefs] = usePrefs();
-  const { available, checking, installing, upToDate } = useUpdateState();
+  const { available, checking, installing, progress, upToDate } = useUpdateState();
   return (
     <section className="card divide-y divide-border" aria-label={t.updates.title}>
       <div className="flex items-center justify-between gap-4 p-4">
@@ -508,7 +508,11 @@ function Updates() {
           <div className="flex items-center justify-between gap-4">
             <span className="text-sm font-medium text-accent">{t.updates.newVersion(available.version)}</span>
             <button className="btn-primary" onClick={() => void startUpdate(available)} disabled={installing}>
-              {installing ? t.updates.installing(available.version) : t.updates.installNow}
+              {installing
+                ? isMobile()
+                  ? t.updates.mobileDownloading(available.version, progress)
+                  : t.updates.installing(available.version)
+                : t.updates.installNow}
             </button>
           </div>
           {available.notes.trim() && (

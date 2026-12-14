@@ -23,3 +23,7 @@
 # Plugin propio de inicio de sesión con Google: Tauri lo crea por su nombre.
 -keep class com.vitorsinc.dasharr.GoogleAuthPlugin { *; }
 -keep class com.vitorsinc.dasharr.AuthorizeArgs { *; }
+
+# Plugin propio que abre el instalador de Android con la actualización descargada.
+-keep class com.vitorsinc.dasharr.ApkInstallerPlugin { *; }
+-keep class com.vitorsinc.dasharr.InstallArgs { *; }

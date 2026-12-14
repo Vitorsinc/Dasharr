@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { toast } from "@/lib/toast";
 import { t } from "@/i18n/es";
-import { checkUpdate, installUpdate, writeLog, type UpdateInfo } from "@/lib/tauri";
+import { checkUpdate, installUpdate, onUpdateProgress, writeLog, type UpdateInfo } from "@/lib/tauri";
 import { errorMessage } from "@/lib/errors";
 import { getPrefs } from "@/hooks/usePrefs";
 import { isDevBuild } from "@/lib/version";
@@ -27,11 +27,13 @@ export interface UpdateState {
   available: UpdateInfo | null;
   checking: boolean;
   installing: boolean;
+  /** Porcentaje descargado mientras se baja la actualización (Android); null si aún no se sabe. */
+  progress: number | null;
   /** La última comprobación terminó sin encontrar nada nuevo. */
   upToDate: boolean;
 }
 
-let state: UpdateState = { available: null, checking: false, installing: false, upToDate: false };
+let state: UpdateState = { available: null, checking: false, installing: false, progress: null, upToDate: false };
 const listeners = new Set<() => void>();
 function set(patch: Partial<UpdateState>) {
   state = { ...state, ...patch };
@@ -64,12 +66,24 @@ export async function startUpdate(u: UpdateInfo) {
   cancelAutoInstall();
   if (state.installing) return;
   if (isMobile()) {
-    // En Android se abre la descarga en el navegador: al terminar, Android pide confirmar la instalación.
+    // En Android la APK se descarga dentro de la app, se comprueba y se abre el instalador del sistema,
+    // que solo pide confirmar. La app sigue abierta hasta que Android la sustituye.
+    set({ installing: true, progress: null });
+    const id = `update-${u.version}`;
+    toast.loading(t.updates.mobileDownloading(u.version, null), { id, duration: Infinity });
+    const unlisten = await onUpdateProgress((pct) => {
+      set({ progress: pct });
+      toast.loading(t.updates.mobileDownloading(u.version, pct), { id, duration: Infinity });
+    }).catch(() => null);
     try {
       await installUpdate(u);
-      toast(t.updates.mobileDownload(u.version), { id: `update-${u.version}`, duration: 15000 });
+      toast(t.updates.mobileConfirm(u.version), { id, duration: 15000 });
     } catch (e) {
-      toast.error(t.updates.failed(errorMessage(e)));
+      writeLog("error", `No se pudo instalar la actualización v${u.version}: ${errorMessage(e)}`);
+      toast.error(t.updates.failed(errorMessage(e)), { id, duration: 10000 });
+    } finally {
+      unlisten?.();
+      set({ installing: false, progress: null });
     }
     return;
   }
@@ -160,5 +174,5 @@ export function resetUpdateState() {
   cancelAutoInstall();
   announced.clear();
   lastCheck = 0;
-  state = { available: null, checking: false, installing: false, upToDate: false };
+  state = { available: null, checking: false, installing: false, progress: null, upToDate: false };
 }

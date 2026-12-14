@@ -119,3 +119,6 @@ export interface UpdateInfo {
 export const checkUpdate = (dev = false, build = "") => invoke<UpdateInfo | null>("check_update", { dev, build });
 export const installUpdate = (u: UpdateInfo) =>
   invoke<void>("install_update", { installerUrl: u.installerUrl, checksumUrl: u.checksumUrl });
+/** Progreso de la descarga de la actualización, de 0 a 100. */
+export const onUpdateProgress = (cb: (pct: number) => void): Promise<UnlistenFn> =>
+  listen<number>("update-progress", (e) => cb(e.payload));

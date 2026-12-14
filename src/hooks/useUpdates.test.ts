@@ -1,7 +1,7 @@
 import { act } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@/lib/toast";
-import { AUTO_INSTALL_DELAY_S, CHECK_EVERY_MS, DEV_CHECK_EVERY_MS, checkDue, resetUpdateState, runUpdateCheck } from "./useUpdates";
+import { AUTO_INSTALL_DELAY_S, CHECK_EVERY_MS, DEV_CHECK_EVERY_MS, checkDue, resetUpdateState, runUpdateCheck, startUpdate } from "./useUpdates";
 import { setPrefs } from "./usePrefs";
 
 vi.mock("@/lib/toast", () => {
@@ -11,6 +11,8 @@ vi.mock("@/lib/toast", () => {
 
 const build = vi.hoisted(() => ({ dev: false }));
 vi.mock("@/lib/version", () => ({ isDevBuild: () => build.dev }));
+const platform = vi.hoisted(() => ({ mobile: false }));
+vi.mock("@/lib/platform", () => ({ isMobile: () => platform.mobile }));
 
 const update = {
   version: "0.2.0",
@@ -35,7 +37,19 @@ afterEach(() => {
   resetUpdateState();
   setPrefs({ autoUpdate: true });
   build.dev = false;
+  platform.mobile = false;
   vi.useRealTimers();
+});
+
+test("en Android descarga dentro de la app y avisa de que Android pedirá confirmar", async () => {
+  platform.mobile = true;
+  const mock = vi.mocked(invoke);
+  mock.mockReset();
+  mock.mockImplementation(async () => undefined);
+  await startUpdate(update);
+  expect(toast.loading).toHaveBeenCalledWith(expect.stringContaining("Descargando Dasharr v0.2.0"), expect.anything());
+  expect(mock).toHaveBeenCalledWith("install_update", { installerUrl: update.installerUrl, checksumUrl: null });
+  expect(toast).toHaveBeenCalledWith(expect.stringContaining("ventana de Android"), expect.anything());
 });
 
 test("con la instalación automática activada, la instala sola tras el margen", async () => {

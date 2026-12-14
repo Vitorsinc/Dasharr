@@ -27,7 +27,7 @@ pub fn run() {
     migrate::copy_stable_config(&context.config().identifier);
     let builder = tauri::Builder::default();
     #[cfg(target_os = "android")]
-    let builder = builder.plugin(google::android::plugin());
+    let builder = builder.plugin(google::android::plugin()).plugin(updater::android::plugin());
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None));
     builder

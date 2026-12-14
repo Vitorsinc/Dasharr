@@ -1197,8 +1197,9 @@ export const es = {
     newVersion: (v: string) => `Nueva versión disponible: v${v}`,
     notes: "Novedades",
     sidebar: (v: string) => `Actualizar a v${v}`,
-    mobileDownload: (v: string) => `Descargando Dasharr v${v} en el navegador. Cuando termine, ábrelo para instalarlo.`,
-    mobileHint: "Dasharr mira si hay versión nueva al abrirse y cada 6 horas (cada 10 minutos con las versiones de prueba) y te avisa. Al actualizar se descarga en el navegador y Android te pide confirmar la instalación.",
+    mobileDownloading: (v: string, pct: number | null) => `Descargando Dasharr v${v}…${pct === null ? "" : ` ${pct} %`}`,
+    mobileConfirm: (v: string) => `Dasharr v${v} descargada. Pulsa «Actualizar» en la ventana de Android para instalarla.`,
+    mobileHint: "Dasharr mira si hay versión nueva al abrirse y cada 6 horas (cada 10 minutos con las versiones de prueba) y te avisa. Al actualizar se descarga dentro de la app y Android solo te pide confirmar la instalación. La primera vez, Android te pedirá permitir que Dasharr instale apps: actívalo y vuelve atrás.",
   },
   manualImport: {
     action: "Importar manualmente",
