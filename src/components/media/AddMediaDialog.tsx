@@ -8,6 +8,7 @@ import { errorMessage } from "@/lib/errors";
 import type { QualityProfile, RootFolder } from "@/api/arr";
 import { formatBytes } from "@/lib/format";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
 import { Poster } from "./PosterCard";
 
 export interface LookupItem {
@@ -61,6 +62,7 @@ export function AddMediaDialog<T>({
   manualHint: string;
   onAdd: (r: T, o: AddOptions) => Promise<void>;
 }) {
+  const narrow = useIsNarrow();
   const [term, setTerm] = useState("");
   const [results, setResults] = useState<T[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -213,13 +215,17 @@ export function AddMediaDialog<T>({
         </div>
       ) : (
         <div className="flex gap-5">
-          <Poster src={p.poster} title={p.title} className="w-36 shrink-0" />
+          <Poster src={p.poster} title={p.title} className="w-36 shrink-0 max-sm:hidden" />
           <div className="flex min-w-0 flex-1 flex-col gap-4">
-            <div>
-              <h3 className="text-lg font-semibold">
-                {p.title} {p.year ? <span className="text-muted">({p.year})</span> : null}
-              </h3>
-              <p className="mt-1 line-clamp-4 text-sm text-muted">{p.overview}</p>
+            {/* En el móvil el póster va pequeño junto al título, para que el formulario use todo el ancho. */}
+            <div className="flex gap-3">
+              <Poster src={p.poster} title={p.title} className="w-20 shrink-0 sm:hidden" />
+              <div className="min-w-0">
+                <h3 className="text-lg font-semibold">
+                  {p.title} {p.year ? <span className="text-muted">({p.year})</span> : null}
+                </h3>
+                <p className="mt-1 line-clamp-4 text-sm text-muted">{p.overview}</p>
+              </div>
             </div>
             <label>
               <span className="label">{t.library.qualityProfile}</span>
@@ -251,8 +257,9 @@ export function AddMediaDialog<T>({
                 onChange={setSearchMode}
                 options={[
                   { value: "none", label: t.library.addNoSearch },
-                  { value: "auto", label: t.library.searchAuto },
-                  { value: "manual", label: t.releases.manual },
+                  // En el móvil, nombres cortos para que quepan las tres opciones.
+                  { value: "auto", label: narrow ? t.library.searchAutoShort : t.library.searchAuto },
+                  { value: "manual", label: narrow ? t.releases.manualShort : t.releases.manual },
                 ]}
               />
               {searchMode === "manual" && <p className="mt-1.5 text-xs text-muted">{manualHint}</p>}
