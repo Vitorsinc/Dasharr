@@ -11,6 +11,7 @@ export function Dialog({
   children,
   wide,
   backdrop,
+  bare,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -20,6 +21,8 @@ export function Dialog({
   wide?: boolean | "xl";
   /** Imagen de fondo (fanart) detrás del contenido, difuminada hacia el color de la tarjeta. */
   backdrop?: string;
+  /** Sin cabecera ni márgenes: el contenido pinta la suya (la ficha en el móvil). El título queda para lectores de pantalla. */
+  bare?: boolean;
 }) {
   return (
     <RD.Root open={open} onOpenChange={onOpenChange}>
@@ -34,21 +37,34 @@ export function Dialog({
             wide &&
               "max-md:inset-0 max-md:h-full max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0",
             backdrop && "overflow-hidden",
+            bare && "overflow-hidden bg-bg",
           )}
         >
-          {backdrop && <Backdrop src={backdrop} />}
-          <div className="relative flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-5">
-            <RD.Title className="text-base font-semibold">{title}</RD.Title>
-            <RD.Close className="btn-ghost p-1.5" aria-label={t.common.close}>
-              <X className="h-4 w-4" />
-            </RD.Close>
-          </div>
-          <div className="relative min-h-0 flex-1 overflow-y-auto p-4 md:p-5">{children}</div>
+          {bare ? (
+            <>
+              <RD.Title className="sr-only">{title}</RD.Title>
+              <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+            </>
+          ) : (
+            <>
+              {backdrop && <Backdrop src={backdrop} />}
+              <div className="relative flex items-center justify-between gap-3 border-b border-border px-4 py-3 md:px-5">
+                <RD.Title className="text-base font-semibold">{title}</RD.Title>
+                <RD.Close className="btn-ghost p-1.5" aria-label={t.common.close}>
+                  <X className="h-4 w-4" />
+                </RD.Close>
+              </div>
+              <div className="relative min-h-0 flex-1 overflow-y-auto p-4 md:p-5">{children}</div>
+            </>
+          )}
         </RD.Content>
       </RD.Portal>
     </RD.Root>
   );
 }
+
+/** Cierra el diálogo en el que está (para cabeceras propias, como la de la ficha en el móvil). */
+export const DialogClose = RD.Close;
 
 /** Fanart a todo el diálogo, con un velo del color de la tarjeta para que el texto se lea en tema claro y oscuro. */
 function Backdrop({ src }: { src: string }) {

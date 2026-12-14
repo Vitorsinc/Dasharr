@@ -1,6 +1,17 @@
 import { apiRequest } from "@/lib/tauri";
 import { arrCommon, type ArrImage, type ArrRating, type BulkEdit, type DeleteOptions, type HistoryRecord, type WantedKind } from "./arr";
 
+/** Lo que Radarr/Sonarr leen del archivo con ffprobe (solo lo que se enseña en la ficha). */
+export interface MediaInfo {
+  audioCodec?: string;
+  audioChannels?: number;
+  audioLanguages?: string;
+  videoCodec?: string;
+  videoDynamicRangeType?: string;
+  resolution?: string;
+  subtitles?: string;
+}
+
 export interface Movie {
   id: number;
   title: string;
@@ -26,7 +37,17 @@ export interface Movie {
   physicalRelease?: string;
   images?: ArrImage[];
   tags?: number[];
-  movieFile?: { id?: number; relativePath?: string; size?: number; quality?: { quality?: { name?: string } } };
+  movieFile?: {
+    id?: number;
+    relativePath?: string;
+    size?: number;
+    dateAdded?: string;
+    quality?: { quality?: { name?: string } };
+    languages?: { name: string }[];
+    customFormats?: { id: number; name: string }[];
+    customFormatScore?: number;
+    mediaInfo?: MediaInfo;
+  };
   ratings?: Partial<Record<"imdb" | "tmdb" | "metacritic" | "rottenTomatoes" | "trakt", ArrRating>>;
   /** Colección de TMDb a la que pertenece (sagas como «Dune» o «El Señor de los Anillos»). */
   collection?: { title?: string; tmdbId: number };

@@ -1,7 +1,27 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { FileX, FolderSearch, Library, Pencil, RefreshCw, Search, TextCursorInput, Trash2, User } from "lucide-react";
+import {
+  Clapperboard,
+  Download,
+  FileX,
+  FolderSearch,
+  Library,
+  Pencil,
+  RefreshCw,
+  Search,
+  TextCursorInput,
+  Trash2,
+  User,
+} from "lucide-react";
+import { DetailHero, DetailQuickCards, DetailRest, FileCard, OverviewCard } from "@/components/media/MobileDetail";
+import { formatRuntime } from "@/components/media/MediaList";
+import { arrScores, visibleScores } from "@/components/media/RatingBadges";
+import { useIsNarrow } from "@/hooks/useIsNarrow";
+import { usePrefs } from "@/hooks/usePrefs";
+import { useFaRatings } from "@/hooks/useFilmAffinity";
+import { useLbRatings } from "@/hooks/useLetterboxd";
+import { faKey } from "@/api/filmaffinity";
 import { PosterMonitorToggle } from "@/components/media/MonitorToggle";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog, Dialog } from "@/components/Dialog";
@@ -75,6 +95,19 @@ export function MovieDetail({ movie, onClose, intent }: { movie: Movie | null; o
   const done = () => intent && onClose();
   const meta = useRadarrMeta();
   const myWatched = useMyWatchedMovies();
+  const narrow = useIsNarrow();
+  const [{ hiddenRatings }] = usePrefs();
+  // En el móvil las notas van juntas en una tarjeta: se piden aquí (en escritorio las pide cada bloque).
+  const faList = useMemo(
+    () => (narrow && movie && !hiddenRatings.includes("filmaffinity") ? [movieItem(movie)] : []),
+    [narrow, movie, hiddenRatings],
+  );
+  const lbList = useMemo(
+    () => (narrow && movie?.tmdbId && !hiddenRatings.includes("letterboxd") ? [movie.tmdbId] : []),
+    [narrow, movie, hiddenRatings],
+  );
+  const fa = useFaRatings(faList);
+  const lb = useLbRatings(lbList);
   if (!movie) return null;
   const run = async (fn: () => Promise<unknown>, ok?: string) => {
     try {
@@ -85,119 +118,227 @@ export function MovieDetail({ movie, onClose, intent }: { movie: Movie | null; o
       toast.error(errorMessage(e));
     }
   };
+  const extras = (
+    <>
+      {movie.collection?.tmdbId ? (
+        <Link
+          to={`/colecciones?c=${movie.collection.tmdbId}`}
+          onClick={onClose}
+          className="flex w-fit items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm transition-colors hover:border-accent hover:text-accent"
+        >
+          <Library className="h-4 w-4 text-accent" aria-hidden />
+          <span className="text-muted">{t.collections.partOf}:</span> {movie.collection.title ?? movie.collection.tmdbId}
+        </Link>
+      ) : null}
+      <MediaTags
+        service="radarr"
+        value={movie.tags ?? []}
+        onChange={(tags) => run(() => radarr.setTags(movie, tags), t.manage.tags.saved)}
+      />
+      <MyWatchChip watch={myWatched?.get({ tmdbId: movie.tmdbId, imdbId: movie.imdbId })} />
+      <MovieWatchHistory refs={movieRefs(movie)} />
+      <RequestedBy type="movie" tmdbId={movie.tmdbId} />
+      <ReportIssueButton type="movie" tmdbId={movie.tmdbId} title={movie.title} />
+      <PlexBadge kind="movie" ids={{ tmdbId: movie.tmdbId, imdbId: movie.imdbId }} />
+      <ArrHistory service="radarr" id={movie.id} load={() => radarr.getHistory(movie.id)} />
+    </>
+  );
+  const tools = (
+    <div className="flex flex-wrap gap-2">
+      <button
+        className="btn-ghost px-2 py-1 text-xs"
+        title={t.movieTools.refreshHint}
+        onClick={() => run(() => radarr.refreshMovie(movie.id), t.movieTools.refreshStarted)}
+      >
+        <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {t.seriesTools.refresh}
+      </button>
+      <button
+        className="btn-ghost px-2 py-1 text-xs"
+        title={t.movieTools.rescanHint}
+        onClick={() => run(() => radarr.rescanMovie(movie.id), t.seriesTools.rescanStarted)}
+      >
+        <FolderSearch className="h-3.5 w-3.5" aria-hidden /> {t.seriesTools.rescan}
+      </button>
+      {movie.hasFile && (
+        <button className="btn-ghost px-2 py-1 text-xs" title={t.movieTools.renameHint} onClick={() => setRenaming(true)}>
+          <TextCursorInput className="h-3.5 w-3.5" aria-hidden /> {t.seriesTools.rename}
+        </button>
+      )}
+    </div>
+  );
+  const toggleMonitor = () =>
+    run(() => radarr.setMonitored(movie, !movie.monitored), movie.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel);
+  const searchAuto = () => run(() => radarr.search([movie.id]), t.library.searchStarted);
+  const profile = (Array.isArray(meta.profiles.data) ? meta.profiles.data : []).find((p) => p.id === movie.qualityProfileId)?.name;
+  const heroStatus = movie.hasFile
+    ? { tone: "success" as const, label: t.library.statusDownloaded, icon: Download }
+    : movie.status === "announced"
+      ? { tone: "cinema" as const, label: t.library.announcedNoDate }
+      : movie.status === "inCinemas" && movie.isAvailable === false
+        ? { tone: "warning" as const, label: t.library.inCinemas, icon: Clapperboard }
+        : movie.monitored
+          ? { tone: "danger" as const, label: t.library.statusMissing }
+          : { tone: "neutral" as const, label: t.library.statusUnmonitored };
+  const mobileBody = (
+    <div className="flex flex-col gap-4">
+      <DetailHero
+        fanart={fanartUrl("radarr", movie)}
+        poster={posterUrl("radarr", movie)}
+        title={movie.title}
+        status={heroStatus}
+        meta={[movie.year ? String(movie.year) : null, formatRuntime(movie.runtime)]}
+        genres={movie.genres}
+        actions={[
+          { label: t.library.searchNow, icon: Search, onClick: searchAuto },
+          { label: t.releases.manual, icon: User, onClick: () => setManual(true) },
+          {
+            label: t.editMedia.edit,
+            icon: Pencil,
+            onClick: () => {
+              setAvailability(movie.minimumAvailability ?? "released");
+              setEditing(true);
+            },
+          },
+          { label: t.common.delete, icon: Trash2, onClick: () => setConfirm(true), danger: true },
+        ]}
+      />
+      <DetailQuickCards
+        monitored={movie.monitored}
+        onToggleMonitor={toggleMonitor}
+        profile={profile}
+        scores={visibleScores(
+          {
+            ...arrScores(movie.ratings),
+            filmaffinity: fa[faKey(movieItem(movie))]?.rating ?? undefined,
+            letterboxd: lb[movie.tmdbId]?.rating ?? undefined,
+          },
+          hiddenRatings,
+        )}
+      />
+      {movie.hasFile && movie.movieFile ? (
+        <FileCard file={movie.movieFile} onDelete={movie.movieFile.id != null ? () => setDeletingFile(true) : undefined} />
+      ) : (
+        <section className="mx-4 flex flex-col gap-3 rounded-2xl bg-surface-2 p-4">
+          <div>
+            <div className="font-semibold">{t.detail.noFile}</div>
+            <div className="text-sm text-muted">{t.detail.noFileHint}</div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn-primary" onClick={searchAuto}>
+              <Search className="h-4 w-4" /> {t.library.searchNow}
+            </button>
+            <button className="btn-outline" onClick={() => setManual(true)}>
+              <User className="h-4 w-4" /> {t.releases.manual}
+            </button>
+          </div>
+        </section>
+      )}
+      <OverviewCard text={movie.overview} />
+      <DetailRest>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-3">
+          <ReleaseInfo movie={movie} />
+        </div>
+        {extras}
+        {tools}
+      </DetailRest>
+    </div>
+  );
   const status = movie.hasFile ? t.library.statusDownloaded : movie.monitored ? t.library.statusMissing : t.library.statusUnmonitored;
   return (
     <>
-      <Dialog open={!intent} onOpenChange={(o) => !o && onClose()} title={`${movie.title} (${movie.year})`} wide backdrop={fanartUrl("radarr", movie)}>
-        <div className="flex flex-col gap-5 md:flex-row md:gap-6">
-          <aside className="grid shrink-0 grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-4 md:flex md:w-48 md:flex-col md:gap-5">
-            <div className="relative w-full">
-              <Poster src={posterUrl("radarr", movie)} title={movie.title} className="w-full" />
-              <PosterMonitorToggle
-                monitored={movie.monitored}
-                state={movie.hasFile ? "downloaded" : movie.monitored ? "missing" : "none"}
-                onToggle={() => run(() => radarr.setMonitored(movie, !movie.monitored), movie.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel)}
-              />
-            </div>
-            <FactSection title={t.detail.ratings}>
-              <FaInfo item={movieItem(movie)} list />
-              <LbInfo tmdbId={movie.tmdbId} />
-              <ArrRatings ratings={movie.ratings} list />
-            </FactSection>
-            {movie.genres?.length ? (
-              <div className="col-span-2 flex flex-wrap gap-1.5">
-                {movie.genres.map((g) => (
-                  <span key={g} className="chip bg-surface-2 text-muted">
-                    {g}
-                  </span>
-                ))}
+      <Dialog
+        open={!intent}
+        onOpenChange={(o) => !o && onClose()}
+        title={`${movie.title} (${movie.year})`}
+        wide
+        backdrop={narrow ? undefined : fanartUrl("radarr", movie)}
+        bare={narrow}
+      >
+        {narrow ? (
+          mobileBody
+        ) : (
+          <div className="flex flex-col gap-5 md:flex-row md:gap-6">
+            <aside className="grid shrink-0 grid-cols-[7.5rem_minmax(0,1fr)] items-start gap-4 md:flex md:w-48 md:flex-col md:gap-5">
+              <div className="relative w-full">
+                <Poster src={posterUrl("radarr", movie)} title={movie.title} className="w-full" />
+                <PosterMonitorToggle
+                  monitored={movie.monitored}
+                  state={movie.hasFile ? "downloaded" : movie.monitored ? "missing" : "none"}
+                  onToggle={() =>
+                    run(
+                      () => radarr.setMonitored(movie, !movie.monitored),
+                      movie.monitored ? t.library.unmonitoredLabel : t.library.monitoredLabel,
+                    )
+                  }
+                />
               </div>
-            ) : null}
-          </aside>
-          <div className="flex min-w-0 flex-1 flex-col gap-5">
-            {movie.overview && <p className="text-sm leading-relaxed text-fg">{movie.overview}</p>}
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-              <Info label={t.library.status} value={status} />
-              <Info label={t.library.quality} value={movie.movieFile?.quality?.quality?.name} />
-              <Info label={t.library.size} value={movie.sizeOnDisk ? formatBytes(movie.sizeOnDisk) : undefined} />
-              <Info label={t.detail.runtime} value={movie.runtime ? t.library.runtime(movie.runtime) : undefined} />
-              <ReleaseInfo movie={movie} />
-            </div>
-            {movie.movieFile?.relativePath && (
-              <div className="flex items-end gap-2">
-                <Info label={t.library.file} value={<span className="break-all font-mono text-xs">{movie.movieFile.relativePath}</span>} />
-                {movie.movieFile.id != null && (
-                  <button
-                    className="btn-ghost shrink-0 p-1 text-muted hover:text-danger"
-                    title={t.seriesTools.deleteFile}
-                    aria-label={t.seriesTools.deleteFile}
-                    onClick={() => setDeletingFile(true)}
-                  >
-                    <FileX className="h-3.5 w-3.5" aria-hidden />
-                  </button>
-                )}
+              <FactSection title={t.detail.ratings}>
+                <FaInfo item={movieItem(movie)} list />
+                <LbInfo tmdbId={movie.tmdbId} />
+                <ArrRatings ratings={movie.ratings} list />
+              </FactSection>
+              {movie.genres?.length ? (
+                <div className="col-span-2 flex flex-wrap gap-1.5">
+                  {movie.genres.map((g) => (
+                    <span key={g} className="chip bg-surface-2 text-muted">
+                      {g}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </aside>
+            <div className="flex min-w-0 flex-1 flex-col gap-5">
+              {movie.overview && <p className="text-sm leading-relaxed text-fg">{movie.overview}</p>}
+              <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+                <Info label={t.library.status} value={status} />
+                <Info label={t.library.quality} value={movie.movieFile?.quality?.quality?.name} />
+                <Info label={t.library.size} value={movie.sizeOnDisk ? formatBytes(movie.sizeOnDisk) : undefined} />
+                <Info label={t.detail.runtime} value={movie.runtime ? t.library.runtime(movie.runtime) : undefined} />
+                <ReleaseInfo movie={movie} />
               </div>
-            )}
-            {movie.collection?.tmdbId ? (
-              <Link
-                to={`/colecciones?c=${movie.collection.tmdbId}`}
-                onClick={onClose}
-                className="flex w-fit items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm transition-colors hover:border-accent hover:text-accent"
-              >
-                <Library className="h-4 w-4 text-accent" aria-hidden />
-                <span className="text-muted">{t.collections.partOf}:</span> {movie.collection.title ?? movie.collection.tmdbId}
-              </Link>
-            ) : null}
-            <MediaTags service="radarr" value={movie.tags ?? []} onChange={(tags) => run(() => radarr.setTags(movie, tags), t.manage.tags.saved)} />
-            <MyWatchChip watch={myWatched?.get({ tmdbId: movie.tmdbId, imdbId: movie.imdbId })} />
-            <MovieWatchHistory refs={movieRefs(movie)} />
-            <RequestedBy type="movie" tmdbId={movie.tmdbId} />
-            <ReportIssueButton type="movie" tmdbId={movie.tmdbId} title={movie.title} />
-            <PlexBadge kind="movie" ids={{ tmdbId: movie.tmdbId, imdbId: movie.imdbId }} />
-            <ArrHistory service="radarr" id={movie.id} load={() => radarr.getHistory(movie.id)} />
-            <div className="mt-auto flex flex-wrap gap-2">
-              <button className="btn-primary" onClick={() => run(() => radarr.search([movie.id]), t.library.searchStarted)}>
-                <Search className="h-4 w-4" /> {t.library.searchNow}
-              </button>
-              <button className="btn-outline" onClick={() => setManual(true)}>
-                <User className="h-4 w-4" /> {t.releases.manual}
-              </button>
-              <button
-                className="btn-outline"
-                onClick={() => {
-                  setAvailability(movie.minimumAvailability ?? "released");
-                  setEditing(true);
-                }}
-              >
-                <Pencil className="h-4 w-4" /> {t.editMedia.edit}
-              </button>
-              <button className="btn-ghost ml-auto text-danger" onClick={() => setConfirm(true)}>
-                <Trash2 className="h-4 w-4" /> {t.common.delete}
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button
-                className="btn-ghost px-2 py-1 text-xs"
-                title={t.movieTools.refreshHint}
-                onClick={() => run(() => radarr.refreshMovie(movie.id), t.movieTools.refreshStarted)}
-              >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden /> {t.seriesTools.refresh}
-              </button>
-              <button
-                className="btn-ghost px-2 py-1 text-xs"
-                title={t.movieTools.rescanHint}
-                onClick={() => run(() => radarr.rescanMovie(movie.id), t.seriesTools.rescanStarted)}
-              >
-                <FolderSearch className="h-3.5 w-3.5" aria-hidden /> {t.seriesTools.rescan}
-              </button>
-              {movie.hasFile && (
-                <button className="btn-ghost px-2 py-1 text-xs" title={t.movieTools.renameHint} onClick={() => setRenaming(true)}>
-                  <TextCursorInput className="h-3.5 w-3.5" aria-hidden /> {t.seriesTools.rename}
-                </button>
+              {movie.movieFile?.relativePath && (
+                <div className="flex items-end gap-2">
+                  <Info
+                    label={t.library.file}
+                    value={<span className="break-all font-mono text-xs">{movie.movieFile.relativePath}</span>}
+                  />
+                  {movie.movieFile.id != null && (
+                    <button
+                      className="btn-ghost shrink-0 p-1 text-muted hover:text-danger"
+                      title={t.seriesTools.deleteFile}
+                      aria-label={t.seriesTools.deleteFile}
+                      onClick={() => setDeletingFile(true)}
+                    >
+                      <FileX className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  )}
+                </div>
               )}
+              {extras}
+              <div className="mt-auto flex flex-wrap gap-2">
+                <button className="btn-primary" onClick={() => run(() => radarr.search([movie.id]), t.library.searchStarted)}>
+                  <Search className="h-4 w-4" /> {t.library.searchNow}
+                </button>
+                <button className="btn-outline" onClick={() => setManual(true)}>
+                  <User className="h-4 w-4" /> {t.releases.manual}
+                </button>
+                <button
+                  className="btn-outline"
+                  onClick={() => {
+                    setAvailability(movie.minimumAvailability ?? "released");
+                    setEditing(true);
+                  }}
+                >
+                  <Pencil className="h-4 w-4" /> {t.editMedia.edit}
+                </button>
+                <button className="btn-ghost ml-auto text-danger" onClick={() => setConfirm(true)}>
+                  <Trash2 className="h-4 w-4" /> {t.common.delete}
+                </button>
+              </div>
+              {tools}
             </div>
           </div>
-        </div>
+        )}
       </Dialog>
       <ReleaseSearchDialog
         service="radarr"
@@ -240,7 +381,11 @@ export function MovieDetail({ movie, onClose, intent }: { movie: Movie | null; o
           title={t.seriesTools.renameTitle(movie.title)}
           queryKey={["movie", movie.id]}
           load={async () =>
-            (await radarr.getRenamePreview(movie.id)).map((r) => ({ fileId: r.movieFileId, existingPath: r.existingPath, newPath: r.newPath }))
+            (await radarr.getRenamePreview(movie.id)).map((r) => ({
+              fileId: r.movieFileId,
+              existingPath: r.existingPath,
+              newPath: r.newPath,
+            }))
           }
           onRename={() => radarr.renameMovie(movie.id)}
           onClose={() => {
