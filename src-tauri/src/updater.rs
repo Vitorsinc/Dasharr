@@ -77,11 +77,13 @@ fn dev_number(release: &GhRelease) -> Option<u64> {
 }
 
 /// Versión de prueba: hay actualización si su número (cuántos cambios lleva la rama dev) es mayor que el de la
-/// instalada. Una instalación de antes, que en vez de número tenía un commit, se actualiza siempre.
+/// instalada. Una compilación local (`tauri dev`, con un commit en vez de número) nunca se actualiza: si no,
+/// se cerraría para instalar encima la versión de prueba publicada, aunque sea más vieja.
 /// Exige la suma SHA-256 (si aún no está subida, la publicación está a medias y se mira en la próxima comprobación).
 fn pick_dev_update(release: GhRelease, current_build: &str) -> Option<UpdateInfo> {
     let number = dev_number(&release)?;
-    if current_build.trim().parse::<u64>().is_ok_and(|current| number <= current) {
+    let current = current_build.trim().parse::<u64>().ok()?;
+    if number <= current {
         return None;
     }
     let installer = release.assets.iter().find(|a| a.name.ends_with(INSTALLER_SUFFIX))?;
@@ -216,8 +218,9 @@ mod tests {
         assert_eq!(u.checksum_url.as_deref(), Some("https://github.com/x/sha"));
         assert!(pick_dev_update(dev_release("Dasharr Dev 233"), "233").is_none());
         assert!(pick_dev_update(dev_release("Dasharr Dev 233"), "240").is_none());
-        // Las instalaciones de antes tenían un commit en vez de número: se actualizan a la numerada.
-        assert!(pick_dev_update(dev_release("Dasharr Dev 233"), "0ff1ce0").is_some());
+        // Compilación local (commit en vez de número): no se actualiza sola.
+        assert!(pick_dev_update(dev_release("Dasharr Dev 233"), "0ff1ce0").is_none());
+        assert!(pick_dev_update(dev_release("Dasharr Dev 233"), "0ff1ce0+").is_none());
     }
 
     #[test]
