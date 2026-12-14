@@ -107,23 +107,26 @@ function SeasonBlock({
   ];
   return (
     <div className="card overflow-hidden">
-      <ContextMenuArea className="flex items-center gap-3 px-4 py-3" entries={seasonMenu} title={`${series.title} · ${seasonName}`}>
+      <ContextMenuArea className="flex items-center gap-2 px-3 py-3 md:gap-3 md:px-4" entries={seasonMenu} title={`${series.title} · ${seasonName}`}>
         <MonitorToggle
           monitored={seasonMonitored}
           what={t.library.season(season)}
           onToggle={() => run(() => sonarr.setSeasonMonitored(series, season, !seasonMonitored))}
         />
-        <button className="flex flex-1 items-center gap-2 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
-          <span className="font-medium">{t.library.season(season)}</span>
-          <span className="text-xs text-muted">{t.library.episodes(have, episodes.length)}</span>
+        <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+          <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", open && "rotate-180")} />
+          {/* En el móvil, el número de episodios va debajo del nombre para dejar sitio a los botones. */}
+          <span className="flex min-w-0 flex-col md:flex-row md:items-center md:gap-2">
+            <span className="truncate whitespace-nowrap font-medium">{t.library.season(season)}</span>
+            <span className="whitespace-nowrap text-xs text-muted">{t.library.episodes(have, episodes.length)}</span>
+          </span>
           {seen > 0 && (
             <span className="chip bg-plex/15 text-plex" title={t.myWatch.episodes(seen, episodes.length)}>
               {t.myWatch.seasonSeen(seen, episodes.length)}
             </span>
           )}
         </button>
-        <div className="w-28">
+        <div className="w-28 max-md:hidden">
           <ProgressBar value={aired ? have / aired : 0} tone={have >= aired && aired > 0 ? "success" : "accent"} />
         </div>
         <SearchChoice
@@ -169,8 +172,8 @@ function SeasonBlock({
               },
             ];
             return (
-              <ContextMenuArea as="li" key={e.id} className="px-4 py-2 text-sm" entries={epMenu} title={`${code} · ${e.title}`}>
-                <div className="flex items-center gap-3">
+              <ContextMenuArea as="li" key={e.id} className="px-3 py-2 text-sm md:px-4" entries={epMenu} title={`${code} · ${e.title}`}>
+                <div className="flex items-center gap-2 md:gap-3">
                   <MonitorToggle
                     monitored={e.monitored}
                     what={e.title}
@@ -178,9 +181,15 @@ function SeasonBlock({
                   />
                   <EpisodeMark status={st} number={e.episodeNumber} />
                   {mine && <EpisodeWatchMark watch={mine.get(episodeKey(e.seasonNumber, e.episodeNumber))} />}
-                  <span className="min-w-0 flex-1 truncate">{e.title}</span>
+                  {/* En el móvil, la fecha y el archivo van debajo del título (borrar el archivo, en el menú de la fila). */}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{e.title}</span>
+                    <span className="block truncate text-xs text-muted md:hidden">
+                      {[formatDate(e.airDateUtc), file && `${file.quality?.quality?.name ?? ""} · ${formatBytes(file.size)}`].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
                   {file && (
-                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted" title={file.relativePath}>
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-muted max-md:hidden" title={file.relativePath}>
                       {file.quality?.quality?.name} · {formatBytes(file.size)}
                       <button
                         className="btn-ghost p-1 text-muted hover:text-danger"
@@ -192,7 +201,7 @@ function SeasonBlock({
                       </button>
                     </span>
                   )}
-                  <span className="w-20 text-xs text-muted">{formatDate(e.airDateUtc)}</span>
+                  <span className="w-20 text-xs text-muted max-md:hidden">{formatDate(e.airDateUtc)}</span>
                   {watch &&
                     (plays.length ? (
                       <EpisodeViewersButton
@@ -201,7 +210,7 @@ function SeasonBlock({
                         onToggle={() => setOpenEp(openEp === e.id ? null : e.id)}
                       />
                     ) : (
-                      <span className="w-20" />
+                      <span className="w-20 max-md:hidden" />
                     ))}
                   <SearchChoice
                     what={e.title}
