@@ -104,7 +104,8 @@ test("ficha: temporada entera, archivo, actualizar, reescanear, renombrar y edit
   expect(calls.find((c) => c.method === "PUT").body.value.seasons).toEqual([{ seasonNumber: 1, monitored: false }]);
 
   await userEvent.click(within(dialog).getByRole("button", { name: /Temporada 1/, expanded: false }));
-  expect(await within(dialog).findByText(/HDTV-1080p/)).toBeInTheDocument();
+  // Sale dos veces: en la columna de escritorio y bajo el título en el móvil (jsdom no aplica las media queries).
+  expect((await within(dialog).findAllByText(/HDTV-1080p/)).length).toBeGreaterThan(0);
   await userEvent.click(within(dialog).getByRole("button", { name: "Borrar archivo: 1x01" }));
   await userEvent.click(
     within(await screen.findByRole("dialog", { name: "Borrar archivo del episodio" })).getByRole("button", { name: "Borrar" }),
