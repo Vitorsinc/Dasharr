@@ -12,6 +12,17 @@ También se puede lanzar a mano en Actions → Release → «Run workflow» indi
 
 ## [Sin publicar]
 
+## [0.10.1] - 2026-12-17
+
+### Cambiado
+- Android: Dasharr se actualiza desde dentro de la app. Descarga la versión nueva (con porcentaje), comprueba que
+  está entera y firmada por Dasharr y abre el instalador de Android, que solo pide confirmar. La primera vez
+  Android pide permitir que Dasharr instale apps.
+
+### Corregido
+- La versión de prueba ya no ofrece actualizar a una versión más vieja que la instalada.
+- Móvil: las filas de temporada y episodio ya no cortan los botones de búsqueda.
+
 ## [0.10.0] - 2026-12-14
 
 ### Añadido
