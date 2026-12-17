@@ -12,6 +12,11 @@ También se puede lanzar a mano en Actions → Release → «Run workflow» indi
 
 ## [Sin publicar]
 
+## [0.10.2] - 2026-12-17
+
+### Corregido
+- Móvil: el diálogo de añadir película o serie ya no se corta.
+
 ## [0.10.1] - 2026-12-17
 
 ### Cambiado
